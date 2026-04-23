@@ -1,0 +1,344 @@
+:root {
+  color-scheme: light;
+  font-family: "Avenir Next", "Trebuchet MS", Verdana, sans-serif;
+  background:
+    radial-gradient(circle at 8% 8%, rgba(34, 211, 238, 0.42), transparent 28%),
+    radial-gradient(circle at 88% 4%, rgba(20, 184, 166, 0.32), transparent 28%),
+    radial-gradient(circle at 55% 100%, rgba(253, 224, 71, 0.26), transparent 30%),
+    linear-gradient(145deg, #f0fdfa 0%, #ecfeff 42%, #fff7ed 100%);
+  color: #0f172a;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+}
+
+button,
+input {
+  font: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: not-allowed;
+  opacity: 0.52;
+}
+
+.app-shell {
+  width: min(1500px, calc(100vw - 32px));
+  margin: 0 auto;
+  padding: 22px 0 32px;
+}
+
+.top-bar {
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  gap: 18px;
+  margin-bottom: 18px;
+}
+
+.eyebrow {
+  margin: 0 0 8px;
+  color: #0891b2;
+  font-size: 0.72rem;
+  font-weight: 900;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+}
+
+h1,
+h2,
+p {
+  margin-top: 0;
+}
+
+h1 {
+  max-width: 920px;
+  margin-bottom: 0;
+  color: #083344;
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: clamp(2.2rem, 4vw, 4.9rem);
+  line-height: 0.94;
+  letter-spacing: -0.05em;
+}
+
+h2 {
+  margin-bottom: 6px;
+  color: #082f49;
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: clamp(1.55rem, 2.4vw, 2.7rem);
+  line-height: 1;
+}
+
+.composer-strip {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid rgba(8, 145, 178, 0.22);
+  border-radius: 28px;
+  background: rgba(255, 255, 255, 0.78);
+  box-shadow: 0 24px 70px rgba(8, 145, 178, 0.18);
+  backdrop-filter: blur(20px);
+}
+
+.composer-strip input {
+  min-width: 0;
+  min-height: 52px;
+  border: 1px solid rgba(8, 145, 178, 0.24);
+  border-radius: 20px;
+  outline: none;
+  padding: 0 17px;
+  background: rgba(240, 253, 250, 0.9);
+  color: #0f172a;
+}
+
+.composer-strip input:focus {
+  border-color: #06b6d4;
+  box-shadow: 0 0 0 4px rgba(34, 211, 238, 0.18);
+}
+
+.segmented {
+  display: inline-flex;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 999px;
+  background: #cffafe;
+}
+
+.segment,
+.primary-button,
+.ghost-button,
+.starter-pill {
+  border: 0;
+}
+
+.segment {
+  padding: 10px 14px;
+  border-radius: 999px;
+  background: transparent;
+  color: #0e7490;
+  font-weight: 800;
+}
+
+.segment.active,
+.primary-button {
+  background: linear-gradient(135deg, #06b6d4, #14b8a6 52%, #2dd4bf);
+  color: #ffffff;
+  font-weight: 900;
+  box-shadow: 0 12px 28px rgba(20, 184, 166, 0.25);
+}
+
+.primary-button,
+.ghost-button {
+  min-height: 52px;
+  padding: 0 20px;
+  border-radius: 999px;
+}
+
+.ghost-button {
+  border: 1px solid rgba(8, 145, 178, 0.22);
+  background: rgba(255, 255, 255, 0.72);
+  color: #0e7490;
+  font-weight: 900;
+}
+
+.starter-row {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 14px 0 18px;
+}
+
+.starter-pill {
+  padding: 10px 14px;
+  border: 1px solid rgba(8, 145, 178, 0.18);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.66);
+  color: #0f766e;
+  font-weight: 800;
+}
+
+.error-line {
+  color: #be123c;
+  font-weight: 800;
+}
+
+.single-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 340px;
+  gap: 18px;
+}
+
+.viewer-card,
+.info-panel {
+  border: 1px solid rgba(8, 145, 178, 0.18);
+  border-radius: 32px;
+  background: rgba(255, 255, 255, 0.72);
+  box-shadow: 0 28px 90px rgba(8, 145, 178, 0.18);
+  backdrop-filter: blur(22px);
+}
+
+.viewer-card {
+  position: relative;
+  min-height: 690px;
+  overflow: hidden;
+}
+
+.viewer-card:fullscreen {
+  width: 100vw;
+  height: 100vh;
+  border-radius: 0;
+}
+
+.viewer-card:fullscreen .viewer-canvas,
+.viewer-card:fullscreen .empty-viewer {
+  height: 100vh;
+  min-height: 100vh;
+  border-radius: 0;
+}
+
+.viewer-overlay {
+  position: absolute;
+  z-index: 3;
+  top: 18px;
+  left: 18px;
+  right: 18px;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 18px;
+  pointer-events: none;
+}
+
+.viewer-overlay > div:first-child,
+.progress-chip {
+  max-width: 720px;
+  padding: 14px 16px;
+  border: 1px solid rgba(8, 145, 178, 0.16);
+  border-radius: 20px;
+  background: rgba(255, 255, 255, 0.76);
+  backdrop-filter: blur(14px);
+}
+
+.viewer-overlay p {
+  margin-bottom: 0;
+  color: #334155;
+}
+
+.progress-chip {
+  white-space: nowrap;
+  color: #0e7490;
+  font-weight: 950;
+}
+
+.viewer-canvas,
+.empty-viewer {
+  width: 100%;
+  min-height: 690px;
+  height: 690px;
+  background: #ecfeff;
+}
+
+.viewer-canvas canvas {
+  display: block;
+}
+
+.empty-viewer {
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: 18px;
+  padding: 24px;
+  text-align: center;
+  color: #155e75;
+}
+
+.empty-viewer small {
+  color: #0f766e;
+}
+
+.loader-ring {
+  width: 72px;
+  height: 72px;
+  border: 5px solid rgba(6, 182, 212, 0.16);
+  border-top-color: #06b6d4;
+  border-radius: 50%;
+  animation: spin 1s linear infinite;
+}
+
+.idle-orb {
+  width: 116px;
+  height: 116px;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle at 34% 30%, rgba(255, 255, 255, 0.96), rgba(165, 243, 252, 0.78) 34%, transparent 58%),
+    radial-gradient(circle at 72% 72%, rgba(20, 184, 166, 0.75), transparent 44%),
+    #67e8f9;
+  box-shadow:
+    0 0 0 1px rgba(8, 145, 178, 0.12),
+    0 0 80px rgba(34, 211, 238, 0.38);
+}
+
+.info-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: 18px;
+}
+
+.info-panel p {
+  color: #334155;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (max-width: 1100px) {
+  .single-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .viewer-card,
+  .viewer-canvas,
+  .empty-viewer {
+    min-height: 560px;
+    height: 560px;
+  }
+}
+
+@media (max-width: 760px) {
+  .app-shell {
+    width: min(100vw - 20px, 1500px);
+    padding-top: 14px;
+  }
+
+  .top-bar,
+  .viewer-overlay {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .composer-strip {
+    grid-template-columns: 1fr;
+  }
+
+  .viewer-card,
+  .viewer-canvas,
+  .empty-viewer {
+    min-height: 620px;
+    height: 620px;
+  }
+}

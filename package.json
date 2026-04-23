@@ -1,0 +1,33 @@
+{
+  "name": "image-explorer",
+  "version": "1.0.0",
+  "description": "A classroom-friendly 360 image explorer powered by OpenAI image generation.",
+  "scripts": {
+    "dev": "concurrently -n client,server -c bgBlue.bold,bgMagenta.bold \"vite\" \"node --watch server/server.mjs\"",
+    "build": "tsc -b && vite build",
+    "preview": "vite preview",
+    "start": "NODE_ENV=production node server/server.mjs"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "module",
+  "dependencies": {
+    "cors": "^2.8.6",
+    "dotenv": "^17.4.2",
+    "express": "^5.2.1",
+    "react": "^19.2.5",
+    "react-dom": "^19.2.5",
+    "three": "^0.184.0"
+  },
+  "devDependencies": {
+    "@types/node": "^25.6.0",
+    "@types/react": "^19.2.14",
+    "@types/react-dom": "^19.2.3",
+    "@types/three": "^0.184.0",
+    "@vitejs/plugin-react": "^6.0.1",
+    "concurrently": "^9.2.1",
+    "typescript": "^6.0.3",
+    "vite": "^8.0.9"
+  }
+}
