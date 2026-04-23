@@ -16,6 +16,7 @@ const defaultFov = 76;
 const minFov = 38;
 const maxFov = 92;
 const cameraDistance = 0.01;
+const cursorZoomFocus = 0.8;
 
 const PanoramaViewer = forwardRef<PanoramaViewerHandle, PanoramaViewerProps>(function PanoramaViewer({ image }, ref) {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -81,8 +82,7 @@ const PanoramaViewer = forwardRef<PanoramaViewerHandle, PanoramaViewerProps>(fun
     controls.enablePan = false;
     controls.enableZoom = false;
     controls.rotateSpeed = -0.32;
-    controls.enableDamping = true;
-    controls.dampingFactor = 0.06;
+    controls.enableDamping = false;
     controls.minDistance = cameraDistance;
     controls.maxDistance = cameraDistance;
     controls.minPolarAngle = 0.08;
@@ -123,20 +123,25 @@ const PanoramaViewer = forwardRef<PanoramaViewerHandle, PanoramaViewerProps>(fun
       event.preventDefault();
 
       const rect = renderer.domElement.getBoundingClientRect();
-      const pointer = new THREE.Vector3(
-        ((event.clientX - rect.left) / rect.width) * 2 - 1,
-        -(((event.clientY - rect.top) / rect.height) * 2 - 1),
-        0.5,
-      );
-      const targetDirection = pointer.unproject(camera).sub(camera.position).normalize();
+      const pointerX = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+      const pointerY = -(((event.clientY - rect.top) / rect.height) * 2 - 1);
       const previousFov = camera.fov;
 
       setFov(THREE.MathUtils.clamp(event.deltaY * 0.04, -8, 8));
 
       if (event.deltaY < 0 && camera.fov < previousFov) {
-        const desiredPosition = controls.target.clone().addScaledVector(targetDirection, -cameraDistance);
-        camera.position.lerp(desiredPosition, 0.35);
-        camera.lookAt(controls.target);
+        const zoomAmount = (previousFov - camera.fov) / previousFov;
+        const offset = camera.position.clone().sub(controls.target);
+        const spherical = new THREE.Spherical().setFromVector3(offset);
+
+        spherical.theta -= pointerX * zoomAmount * cursorZoomFocus;
+        spherical.phi = THREE.MathUtils.clamp(
+          spherical.phi + pointerY * zoomAmount * cursorZoomFocus,
+          controls.minPolarAngle,
+          controls.maxPolarAngle,
+        );
+
+        camera.position.copy(controls.target).add(new THREE.Vector3().setFromSpherical(spherical));
         controls.update();
       }
     };
