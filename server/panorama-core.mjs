@@ -33,14 +33,38 @@ export async function buildPanoramaScene({ prompt, quality, rootDir = process.cw
     : buildDemoPanoramaScene(prompt, quality);
 }
 
-export function isAccessAllowed(accessCode) {
-  const expectedCode = process.env.CLASS_ACCESS_CODE?.trim();
+export function isAccessAllowed(accessCode, rootDir = process.cwd()) {
+  const expectedCode = getClassAccessCode(rootDir);
 
   if (!expectedCode) {
     return true;
   }
 
   return typeof accessCode === "string" && accessCode.trim() === expectedCode;
+}
+
+function getClassAccessCode(rootDir) {
+  if (process.env.CLASS_ACCESS_CODE?.trim()) {
+    return process.env.CLASS_ACCESS_CODE.trim();
+  }
+
+  for (const envFile of [".env.local", ".env"]) {
+    const envPath = path.join(rootDir, envFile);
+
+    if (!fs.existsSync(envPath)) {
+      continue;
+    }
+
+    const envText = fs.readFileSync(envPath, "utf8");
+    const match = envText.match(/^CLASS_ACCESS_CODE=(.+)$/m);
+    const accessCode = match?.[1]?.trim().replace(/^["']|["']$/g, "");
+
+    if (accessCode) {
+      return accessCode;
+    }
+  }
+
+  return "";
 }
 
 async function buildLivePanorama({ apiKey, prompt, quality }) {
