@@ -78,8 +78,7 @@ const PanoramaViewer = forwardRef<PanoramaViewerHandle, PanoramaViewerProps>(fun
 
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enablePan = false;
-    controls.enableZoom = true;
-    controls.zoomSpeed = 0.45;
+    controls.enableZoom = false;
     controls.rotateSpeed = -0.32;
     controls.enableDamping = true;
     controls.dampingFactor = 0.06;
@@ -119,11 +118,18 @@ const PanoramaViewer = forwardRef<PanoramaViewerHandle, PanoramaViewerProps>(fun
       renderer.setSize(container.clientWidth, container.clientHeight);
     };
 
+    const onWheel = (event: WheelEvent) => {
+      event.preventDefault();
+      setFov(THREE.MathUtils.clamp(event.deltaY * 0.04, -8, 8));
+    };
+
     window.addEventListener("resize", onResize);
+    renderer.domElement.addEventListener("wheel", onWheel, { passive: false });
     renderFrame();
 
     return () => {
       window.removeEventListener("resize", onResize);
+      renderer.domElement.removeEventListener("wheel", onWheel);
       window.cancelAnimationFrame(frameId);
       controls.dispose();
       controlsRef.current = null;

@@ -310,6 +310,7 @@ h2 {
   right: 18px;
   bottom: 18px;
   display: flex;
+  align-items: center;
   gap: 8px;
   padding: 8px;
   border: 1px solid rgba(8, 145, 178, 0.16);
@@ -317,6 +318,15 @@ h2 {
   background: rgba(255, 255, 255, 0.78);
   box-shadow: 0 16px 36px rgba(8, 145, 178, 0.18);
   backdrop-filter: blur(14px);
+}
+
+.viewer-hint {
+  padding: 0 8px 0 10px;
+  color: #0f766e;
+  font-size: 0.76rem;
+  font-weight: 900;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
 }
 
 .viewer-controls button {
@@ -439,5 +449,9 @@ h2 {
     left: 14px;
     right: 14px;
     justify-content: center;
+  }
+
+  .viewer-hint {
+    display: none;
   }
 }
