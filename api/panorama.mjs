@@ -1,4 +1,4 @@
-import { buildPanoramaScene } from "../server/panorama-core.mjs";
+import { buildPanoramaScene, isAccessAllowed } from "../server/panorama-core.mjs";
 
 export default async function handler(request, response) {
   if (request.method !== "POST") {
@@ -9,6 +9,12 @@ export default async function handler(request, response) {
 
   const prompt = typeof request.body?.prompt === "string" ? request.body.prompt.trim() : "";
   const quality = request.body?.quality === "medium" ? "medium" : "low";
+  const accessCode = typeof request.body?.accessCode === "string" ? request.body.accessCode : "";
+
+  if (!isAccessAllowed(accessCode)) {
+    response.status(401).json({ error: "Enter the class access code to generate images." });
+    return;
+  }
 
   if (!prompt) {
     response.status(400).json({ error: "A world prompt is required." });

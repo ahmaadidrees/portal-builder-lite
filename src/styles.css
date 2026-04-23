@@ -38,6 +38,50 @@ button:disabled {
   padding: 22px 0 32px;
 }
 
+.gate-shell {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+}
+
+.gate-card {
+  width: min(560px, 100%);
+  padding: 30px;
+  border: 1px solid rgba(8, 145, 178, 0.18);
+  border-radius: 34px;
+  background: rgba(255, 255, 255, 0.78);
+  box-shadow: 0 28px 90px rgba(8, 145, 178, 0.20);
+  backdrop-filter: blur(22px);
+}
+
+.gate-card p {
+  color: #334155;
+}
+
+.gate-form {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 12px;
+  margin-top: 22px;
+}
+
+.gate-form input {
+  min-width: 0;
+  min-height: 52px;
+  border: 1px solid rgba(8, 145, 178, 0.24);
+  border-radius: 20px;
+  outline: none;
+  padding: 0 17px;
+  background: rgba(240, 253, 250, 0.9);
+  color: #0f172a;
+}
+
+.gate-form input:focus {
+  border-color: #06b6d4;
+  box-shadow: 0 0 0 4px rgba(34, 211, 238, 0.18);
+}
+
 .top-bar {
   display: flex;
   align-items: end;
@@ -332,6 +376,10 @@ h2 {
   }
 
   .composer-strip {
+    grid-template-columns: 1fr;
+  }
+
+  .gate-form {
     grid-template-columns: 1fr;
   }
 

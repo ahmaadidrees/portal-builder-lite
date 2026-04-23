@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import PanoramaViewer from "./components/PanoramaViewer";
 
 interface PanoramaScene {
@@ -19,12 +19,37 @@ const starterPrompts = [
 ];
 
 export default function App() {
+  const [accessCode, setAccessCode] = useState("");
+  const [isUnlocked, setIsUnlocked] = useState(false);
   const [prompt, setPrompt] = useState(starterPrompts[0]);
   const [quality, setQuality] = useState<"low" | "medium">("low");
   const [scene, setScene] = useState<PanoramaScene | null>(null);
   const [isGenerating, setIsGenerating] = useState(false);
   const [error, setError] = useState("");
   const viewerRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const savedCode = window.localStorage.getItem("image-explorer-access-code");
+
+    if (savedCode) {
+      setAccessCode(savedCode);
+      setIsUnlocked(true);
+    }
+  }, []);
+
+  function unlockApp() {
+    const code = accessCode.trim();
+
+    if (!code) {
+      setError("Enter the class access code.");
+      return;
+    }
+
+    window.localStorage.setItem("image-explorer-access-code", code);
+    setAccessCode(code);
+    setIsUnlocked(true);
+    setError("");
+  }
 
   async function generatePanorama() {
     const worldPrompt = prompt.trim();
@@ -41,7 +66,7 @@ export default function App() {
       const response = await fetch("/api/panorama", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ prompt: worldPrompt, quality }),
+        body: JSON.stringify({ prompt: worldPrompt, quality, accessCode }),
       });
       const data = (await response.json()) as PanoramaScene | { error?: string };
 
@@ -59,6 +84,36 @@ export default function App() {
 
   function requestFullscreen() {
     void viewerRef.current?.requestFullscreen?.();
+  }
+
+  if (!isUnlocked) {
+    return (
+      <main className="gate-shell">
+        <section className="gate-card">
+          <p className="eyebrow">Image Explorer</p>
+          <h1>Enter your class code.</h1>
+          <p>Ask your teacher for today&apos;s access code before generating 360 images.</p>
+          <div className="gate-form">
+            <input
+              autoFocus
+              value={accessCode}
+              onChange={(event) => setAccessCode(event.target.value)}
+              placeholder="Class code"
+              type="password"
+              onKeyDown={(event) => {
+                if (event.key === "Enter") {
+                  unlockApp();
+                }
+              }}
+            />
+            <button className="primary-button" type="button" onClick={unlockApp}>
+              Unlock
+            </button>
+          </div>
+          {error ? <p className="error-line">{error}</p> : null}
+        </section>
+      </main>
+    );
   }
 
   return (
@@ -142,6 +197,11 @@ export default function App() {
           <div>
             <p className="eyebrow">How To Use</p>
             <p>Enter a world idea, generate, then drag inside the viewer to look around. Use Full Screen for projection or group discussion.</p>
+          </div>
+
+          <div>
+            <p className="eyebrow">Access</p>
+            <p>This browser is unlocked with the class code. Clear site data or use another browser to lock it again.</p>
           </div>
 
           <div>

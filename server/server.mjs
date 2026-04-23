@@ -3,7 +3,7 @@ import cors from "cors";
 import express from "express";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { buildPanoramaScene } from "./panorama-core.mjs";
+import { buildPanoramaScene, isAccessAllowed } from "./panorama-core.mjs";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -22,6 +22,12 @@ app.get("/api/health", (_request, response) => {
 app.post("/api/panorama", async (request, response) => {
   const prompt = typeof request.body?.prompt === "string" ? request.body.prompt.trim() : "";
   const quality = request.body?.quality === "medium" ? "medium" : "low";
+  const accessCode = typeof request.body?.accessCode === "string" ? request.body.accessCode : "";
+
+  if (!isAccessAllowed(accessCode)) {
+    response.status(401).json({ error: "Enter the class access code to generate images." });
+    return;
+  }
 
   if (!prompt) {
     response.status(400).json({ error: "A world prompt is required." });

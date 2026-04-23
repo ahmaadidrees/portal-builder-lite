@@ -33,6 +33,16 @@ export async function buildPanoramaScene({ prompt, quality, rootDir = process.cw
     : buildDemoPanoramaScene(prompt, quality);
 }
 
+export function isAccessAllowed(accessCode) {
+  const expectedCode = process.env.CLASS_ACCESS_CODE?.trim();
+
+  if (!expectedCode) {
+    return true;
+  }
+
+  return typeof accessCode === "string" && accessCode.trim() === expectedCode;
+}
+
 async function buildLivePanorama({ apiKey, prompt, quality }) {
   const scenePlan = await createScenePlan(apiKey, prompt);
   const size = quality === "medium" ? "3072x1536" : "2048x1024";
