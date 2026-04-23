@@ -1,4 +1,4 @@
-import { buildPanoramaScene, isAccessAllowed } from "../server/panorama-core.mjs";
+import { buildPanoramaScene, isAccessAllowed } from "../server/panorama-core.js";
 
 export default async function handler(request, response) {
   if (request.method !== "POST") {
