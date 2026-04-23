@@ -201,7 +201,7 @@ export default function App() {
             <>
               <PanoramaViewer ref={panoramaRef} image={scene.image} />
               <div className="viewer-controls" aria-label="Panorama controls">
-                <span className="viewer-hint">Zoom: buttons or scroll</span>
+                <span className="viewer-hint">Scroll over a detail to zoom there</span>
                 <button type="button" onClick={() => panoramaRef.current?.zoomIn()} aria-label="Zoom in">
                   +
                 </button>

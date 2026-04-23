@@ -15,6 +15,7 @@ export interface PanoramaViewerHandle {
 const defaultFov = 76;
 const minFov = 38;
 const maxFov = 92;
+const cameraDistance = 0.01;
 
 const PanoramaViewer = forwardRef<PanoramaViewerHandle, PanoramaViewerProps>(function PanoramaViewer({ image }, ref) {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -31,7 +32,7 @@ const PanoramaViewer = forwardRef<PanoramaViewerHandle, PanoramaViewerProps>(fun
       }
 
       camera.fov = defaultFov;
-      camera.position.set(0, 0, 0.01);
+      camera.position.set(0, 0, cameraDistance);
       camera.updateProjectionMatrix();
       controls.reset();
     },
@@ -73,7 +74,7 @@ const PanoramaViewer = forwardRef<PanoramaViewerHandle, PanoramaViewerProps>(fun
       0.1,
       1000,
     );
-    camera.position.set(0, 0, 0.01);
+    camera.position.set(0, 0, cameraDistance);
     cameraRef.current = camera;
 
     const controls = new OrbitControls(camera, renderer.domElement);
@@ -82,8 +83,8 @@ const PanoramaViewer = forwardRef<PanoramaViewerHandle, PanoramaViewerProps>(fun
     controls.rotateSpeed = -0.32;
     controls.enableDamping = true;
     controls.dampingFactor = 0.06;
-    controls.minDistance = 0.01;
-    controls.maxDistance = 0.01;
+    controls.minDistance = cameraDistance;
+    controls.maxDistance = cameraDistance;
     controls.minPolarAngle = 0.08;
     controls.maxPolarAngle = Math.PI - 0.08;
     controlsRef.current = controls;
@@ -120,7 +121,24 @@ const PanoramaViewer = forwardRef<PanoramaViewerHandle, PanoramaViewerProps>(fun
 
     const onWheel = (event: WheelEvent) => {
       event.preventDefault();
+
+      const rect = renderer.domElement.getBoundingClientRect();
+      const pointer = new THREE.Vector3(
+        ((event.clientX - rect.left) / rect.width) * 2 - 1,
+        -(((event.clientY - rect.top) / rect.height) * 2 - 1),
+        0.5,
+      );
+      const targetDirection = pointer.unproject(camera).sub(camera.position).normalize();
+      const previousFov = camera.fov;
+
       setFov(THREE.MathUtils.clamp(event.deltaY * 0.04, -8, 8));
+
+      if (event.deltaY < 0 && camera.fov < previousFov) {
+        const desiredPosition = controls.target.clone().addScaledVector(targetDirection, -cameraDistance);
+        camera.position.lerp(desiredPosition, 0.35);
+        camera.lookAt(controls.target);
+        controls.update();
+      }
     };
 
     window.addEventListener("resize", onResize);
