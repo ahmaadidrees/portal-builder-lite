@@ -297,6 +297,36 @@ h2 {
   display: block;
 }
 
+.viewer-controls {
+  position: absolute;
+  z-index: 4;
+  right: 18px;
+  bottom: 18px;
+  display: flex;
+  gap: 8px;
+  padding: 8px;
+  border: 1px solid rgba(8, 145, 178, 0.16);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.78);
+  box-shadow: 0 16px 36px rgba(8, 145, 178, 0.18);
+  backdrop-filter: blur(14px);
+}
+
+.viewer-controls button {
+  min-width: 44px;
+  min-height: 44px;
+  border: 0;
+  border-radius: 999px;
+  background: #cffafe;
+  color: #0e7490;
+  font-weight: 950;
+}
+
+.viewer-controls button:hover {
+  background: linear-gradient(135deg, #06b6d4, #14b8a6);
+  color: #ffffff;
+}
+
 .empty-viewer {
   display: grid;
   place-items: center;
@@ -388,5 +418,11 @@ h2 {
   .empty-viewer {
     min-height: 620px;
     height: 620px;
+  }
+
+  .viewer-controls {
+    left: 14px;
+    right: 14px;
+    justify-content: center;
   }
 }

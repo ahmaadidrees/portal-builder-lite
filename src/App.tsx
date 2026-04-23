@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import PanoramaViewer from "./components/PanoramaViewer";
+import PanoramaViewer, { type PanoramaViewerHandle } from "./components/PanoramaViewer";
 
 interface PanoramaScene {
   mode: "demo" | "openai";
@@ -27,6 +27,7 @@ export default function App() {
   const [isGenerating, setIsGenerating] = useState(false);
   const [error, setError] = useState("");
   const viewerRef = useRef<HTMLDivElement | null>(null);
+  const panoramaRef = useRef<PanoramaViewerHandle | null>(null);
 
   useEffect(() => {
     const savedCode = window.localStorage.getItem("image-explorer-access-code");
@@ -178,7 +179,20 @@ export default function App() {
           </div>
 
           {scene?.image ? (
-            <PanoramaViewer image={scene.image} />
+            <>
+              <PanoramaViewer ref={panoramaRef} image={scene.image} />
+              <div className="viewer-controls" aria-label="Panorama controls">
+                <button type="button" onClick={() => panoramaRef.current?.zoomIn()} aria-label="Zoom in">
+                  +
+                </button>
+                <button type="button" onClick={() => panoramaRef.current?.zoomOut()} aria-label="Zoom out">
+                  -
+                </button>
+                <button type="button" onClick={() => panoramaRef.current?.resetView()}>
+                  Reset
+                </button>
+              </div>
+            </>
           ) : isGenerating ? (
             <div className="empty-viewer loading-state">
               <div className="loader-ring" />

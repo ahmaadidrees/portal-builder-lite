@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 
@@ -6,8 +6,53 @@ interface PanoramaViewerProps {
   image: string;
 }
 
-export default function PanoramaViewer({ image }: PanoramaViewerProps) {
+export interface PanoramaViewerHandle {
+  resetView: () => void;
+  zoomIn: () => void;
+  zoomOut: () => void;
+}
+
+const defaultFov = 76;
+const minFov = 38;
+const maxFov = 92;
+
+const PanoramaViewer = forwardRef<PanoramaViewerHandle, PanoramaViewerProps>(function PanoramaViewer({ image }, ref) {
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
+  const controlsRef = useRef<OrbitControls | null>(null);
+
+  useImperativeHandle(ref, () => ({
+    resetView() {
+      const camera = cameraRef.current;
+      const controls = controlsRef.current;
+
+      if (!camera || !controls) {
+        return;
+      }
+
+      camera.fov = defaultFov;
+      camera.position.set(0, 0, 0.01);
+      camera.updateProjectionMatrix();
+      controls.reset();
+    },
+    zoomIn() {
+      setFov(-10);
+    },
+    zoomOut() {
+      setFov(10);
+    },
+  }));
+
+  function setFov(delta: number) {
+    const camera = cameraRef.current;
+
+    if (!camera) {
+      return;
+    }
+
+    camera.fov = THREE.MathUtils.clamp(camera.fov + delta, minFov, maxFov);
+    camera.updateProjectionMatrix();
+  }
 
   useEffect(() => {
     const container = containerRef.current;
@@ -23,12 +68,13 @@ export default function PanoramaViewer({ image }: PanoramaViewerProps) {
 
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera(
-      76,
+      defaultFov,
       container.clientWidth / container.clientHeight,
       0.1,
       1000,
     );
     camera.position.set(0, 0, 0.01);
+    cameraRef.current = camera;
 
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enablePan = false;
@@ -41,6 +87,7 @@ export default function PanoramaViewer({ image }: PanoramaViewerProps) {
     controls.maxDistance = 0.01;
     controls.minPolarAngle = 0.08;
     controls.maxPolarAngle = Math.PI - 0.08;
+    controlsRef.current = controls;
 
     const geometry = new THREE.SphereGeometry(500, 96, 64);
     geometry.scale(-1, 1, 1);
@@ -79,6 +126,8 @@ export default function PanoramaViewer({ image }: PanoramaViewerProps) {
       window.removeEventListener("resize", onResize);
       window.cancelAnimationFrame(frameId);
       controls.dispose();
+      controlsRef.current = null;
+      cameraRef.current = null;
       texture.dispose();
       geometry.dispose();
       material.dispose();
@@ -88,4 +137,6 @@ export default function PanoramaViewer({ image }: PanoramaViewerProps) {
   }, [image]);
 
   return <div className="viewer-canvas" ref={containerRef} />;
-}
+});
+
+export default PanoramaViewer;
