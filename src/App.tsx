@@ -18,6 +18,8 @@ const starterPrompts = [
   "A tiny medieval castle town preparing for a festival",
 ];
 
+const accessCodeStorageKey = "image-explorer-access-code";
+
 export default function App() {
   const [accessCode, setAccessCode] = useState("");
   const [isUnlocked, setIsUnlocked] = useState(false);
@@ -30,7 +32,7 @@ export default function App() {
   const panoramaRef = useRef<PanoramaViewerHandle | null>(null);
 
   useEffect(() => {
-    const savedCode = window.localStorage.getItem("image-explorer-access-code");
+    const savedCode = window.localStorage.getItem(accessCodeStorageKey);
 
     if (savedCode) {
       setAccessCode(savedCode);
@@ -46,10 +48,17 @@ export default function App() {
       return;
     }
 
-    window.localStorage.setItem("image-explorer-access-code", code);
+    window.localStorage.setItem(accessCodeStorageKey, code);
     setAccessCode(code);
     setIsUnlocked(true);
     setError("");
+  }
+
+  function lockApp(message = "") {
+    window.localStorage.removeItem(accessCodeStorageKey);
+    setAccessCode("");
+    setIsUnlocked(false);
+    setError(message);
   }
 
   async function generatePanorama() {
@@ -72,6 +81,11 @@ export default function App() {
       const data = (await response.json()) as PanoramaScene | { error?: string };
 
       if (!response.ok) {
+        if (response.status === 401) {
+          lockApp("Class code expired or incorrect. Enter it again.");
+          return;
+        }
+
         throw new Error("error" in data ? data.error ?? "Could not generate panorama." : "Could not generate panorama.");
       }
 
@@ -124,9 +138,14 @@ export default function App() {
           <p className="eyebrow">Image Explorer</p>
           <h1>Generate a world. Look all around.</h1>
         </div>
-        <button className="ghost-button" type="button" onClick={requestFullscreen} disabled={!scene?.image}>
-          Full Screen
-        </button>
+        <div className="top-actions">
+          <button className="ghost-button" type="button" onClick={() => lockApp()} disabled={isGenerating}>
+            Change Class Code
+          </button>
+          <button className="ghost-button" type="button" onClick={requestFullscreen} disabled={!scene?.image}>
+            Full Screen
+          </button>
+        </div>
       </section>
 
       <section className="composer-strip">
@@ -215,7 +234,7 @@ export default function App() {
 
           <div>
             <p className="eyebrow">Access</p>
-            <p>This browser is unlocked with the class code. Clear site data or use another browser to lock it again.</p>
+            <p>This browser is unlocked with the class code. Use Change Class Code if a student needs to re-enter it.</p>
           </div>
 
           <div>

@@ -90,6 +90,13 @@ button:disabled {
   margin-bottom: 18px;
 }
 
+.top-actions {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
 .eyebrow {
   margin: 0 0 8px;
   color: #0891b2;
@@ -403,6 +410,14 @@ h2 {
   .viewer-overlay {
     align-items: stretch;
     flex-direction: column;
+  }
+
+  .top-actions {
+    justify-content: stretch;
+  }
+
+  .top-actions .ghost-button {
+    flex: 1;
   }
 
   .composer-strip {
