@@ -25,7 +25,7 @@ const starterPrompts = [
 
 const accessCodeStorageKey = "image-explorer-access-code";
 type PortalMode = "generate" | "link";
-type PortalDraft = { yaw: number; pitch: number; x: number; y: number };
+type PortalDraft = { yaw: number; pitch: number; x: number; y: number; referenceImage?: string };
 
 export default function App() {
   const [accessCode, setAccessCode] = useState("");
@@ -37,6 +37,7 @@ export default function App() {
   const [portalPrompt, setPortalPrompt] = useState("");
   const [selectedTargetNodeId, setSelectedTargetNodeId] = useState("");
   const [portalDraft, setPortalDraft] = useState<PortalDraft | null>(null);
+  const [useViewReference, setUseViewReference] = useState(true);
   const [returnTarget, setReturnTarget] = useState<{ nodeId: string; title: string } | null>(null);
   const [isAddingPortal, setIsAddingPortal] = useState(false);
   const [readyNotice, setReadyNotice] = useState("");
@@ -130,9 +131,10 @@ export default function App() {
 
     const destination = portalPrompt.trim();
     const activePortalMode: PortalMode = returnTarget ? "link" : portalMode;
+    const shouldUseReference = activePortalMode === "generate" && useViewReference && Boolean(portalDraft.referenceImage);
 
-    if (activePortalMode === "generate" && !destination) {
-      setError("Describe what is through the portal.");
+    if (activePortalMode === "generate" && !destination && !shouldUseReference) {
+      setError("Describe what is through the portal, or turn on view reference.");
       return;
     }
     if (activePortalMode === "link") {
@@ -162,12 +164,12 @@ export default function App() {
     }
 
     const sourceNodeId = world.currentNodeId;
-    const label = destination.split(/[,.]/)[0]?.trim().slice(0, 34) || "New Portal";
-    const generationPrompt = buildPortalPrompt(scene, destination, portalDraft);
+    const label = destination.split(/[,.]/)[0]?.trim().slice(0, 34) || "Reference Portal";
+    const generationPrompt = buildPortalPrompt(scene, destination, portalDraft, shouldUseReference);
     const nextWorld = placePendingPortal(world, {
       label,
       pitch: portalDraft.pitch,
-      prompt: destination,
+      prompt: destination || "Continue from reference view",
       sourceNodeId,
       yaw: portalDraft.yaw,
     });
@@ -183,7 +185,12 @@ export default function App() {
       const response = await fetch("/api/panorama", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ prompt: generationPrompt, quality, accessCode }),
+        body: JSON.stringify({
+          prompt: generationPrompt,
+          quality,
+          accessCode,
+          referenceImage: shouldUseReference ? portalDraft.referenceImage : undefined,
+        }),
       });
       const data = (await response.json()) as PanoramaScene | { error?: string };
 
@@ -474,7 +481,7 @@ export default function App() {
                   className="inline-portal-prompt"
                   style={{
                     left: `min(${Math.max(portalDraft.x + 24, 16)}px, calc(100% - 340px))`,
-                    top: `min(${Math.max(portalDraft.y - 26, 16)}px, calc(100% - 92px))`,
+                    top: `min(${Math.max(portalDraft.y - 32, 16)}px, calc(100% - 112px))`,
                   }}
                   onSubmit={(event) => {
                     event.preventDefault();
@@ -495,15 +502,26 @@ export default function App() {
                       ))}
                     </select>
                   ) : (
-                    <input
-                      autoFocus
-                      value={portalPrompt}
-                      onChange={(event) => setPortalPrompt(event.target.value)}
-                      placeholder="What is through here?"
-                    />
+                    <div className="portal-prompt-stack">
+                      <input
+                        autoFocus
+                        value={portalPrompt}
+                        onChange={(event) => setPortalPrompt(event.target.value)}
+                        placeholder={useViewReference ? "Optional direction..." : "What is through here?"}
+                      />
+                      <label className="reference-toggle">
+                        <input
+                          checked={useViewReference}
+                          disabled={!portalDraft.referenceImage}
+                          type="checkbox"
+                          onChange={(event) => setUseViewReference(event.target.checked)}
+                        />
+                        <span>Use view reference</span>
+                      </label>
+                    </div>
                   )}
                   <button type="submit" aria-label="Submit portal">
-                    {isGenerating ? <span className="mini-spinner" /> : "→"}
+                    →
                   </button>
                 </form>
               ) : null}
@@ -580,7 +598,11 @@ export default function App() {
                   </select>
                 ) : null}
                 <p className="panel-note">
-                  {portalDraft ? "Use the prompt next to the portal." : "Use the portal gun to pick a spot."}
+                  {portalDraft
+                    ? useViewReference
+                      ? "Text is optional; the click view is sent as reference."
+                      : "Use the prompt next to the portal."
+                    : "Use the portal gun to pick a spot."}
                 </p>
               </>
             ) : null}
@@ -655,7 +677,12 @@ export default function App() {
   );
 }
 
-function buildPortalPrompt(scene: PanoramaScene, destination: string, portalPosition: { yaw: number; pitch: number }) {
+function buildPortalPrompt(
+  scene: PanoramaScene,
+  destination: string,
+  portalPosition: { yaw: number; pitch: number },
+  includesReferenceImage: boolean,
+) {
   return `
 Continue this explorable 360 panorama world with a connected destination.
 
@@ -665,8 +692,9 @@ Current world:
 - Existing prompt: ${scene.prompt}
 
 The user placed a portal at yaw ${Math.round(portalPosition.yaw)} degrees and pitch ${Math.round(portalPosition.pitch)} degrees.
+${includesReferenceImage ? "A cropped reference image from the exact clicked view is attached. Use it as visual continuity for materials, lighting, style, and spatial direction." : ""}
 Generate the place beyond that portal:
-${destination}
+${destination || "Continue naturally from the attached reference view beyond the portal."}
 
 Keep the same visual style, lighting logic, setting continuity, and classroom-safe tone. Make this a new true 2:1 equirectangular 360 panorama from a natural pause point beyond the portal.
   `.trim();

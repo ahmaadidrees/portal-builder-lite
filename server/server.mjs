@@ -23,6 +23,7 @@ app.post("/api/panorama", async (request, response) => {
   const prompt = typeof request.body?.prompt === "string" ? request.body.prompt.trim() : "";
   const quality = request.body?.quality === "medium" ? "medium" : "low";
   const accessCode = typeof request.body?.accessCode === "string" ? request.body.accessCode : "";
+  const referenceImage = typeof request.body?.referenceImage === "string" ? request.body.referenceImage : "";
 
   if (!isAccessAllowed(accessCode, rootDir)) {
     response.status(401).json({ error: "Enter the class access code to generate images." });
@@ -35,7 +36,7 @@ app.post("/api/panorama", async (request, response) => {
   }
 
   try {
-    response.json(await buildPanoramaScene({ prompt, quality, rootDir }));
+    response.json(await buildPanoramaScene({ prompt, quality, rootDir, referenceImage }));
   } catch (error) {
     response.status(500).json({
       error: error instanceof Error ? error.message : "Panorama generation failed.",

@@ -5,7 +5,7 @@ A classroom-friendly 360 image explorer built on your Desktop at [chronoscape-po
 ## What it does
 
 - Takes one destination prompt such as "Kyoto in 1603 during a spring storm"
-- Uses `gpt-5.4` to turn it into a focused classroom-safe panorama prompt
+- Uses `gpt-5.4-mini` to turn it into a focused classroom-safe panorama prompt
 - Uses `gpt-image-2` to generate one 2:1 equirectangular panorama
 - Renders the panorama inside an explorable Three.js sphere viewer
 - Falls back to a local demo mode when no API key is provided

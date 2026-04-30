@@ -25,11 +25,12 @@ export function getApiKey(rootDir = process.cwd()) {
   return "";
 }
 
-export async function buildPanoramaScene({ prompt, quality, rootDir = process.cwd() }) {
+export async function buildPanoramaScene({ prompt, quality, rootDir = process.cwd(), referenceImage = "" }) {
   const apiKey = getApiKey(rootDir);
+  const normalizedReferenceImage = normalizeReferenceImage(referenceImage);
 
   return apiKey
-    ? buildLivePanorama({ apiKey, prompt, quality })
+    ? buildLivePanorama({ apiKey, prompt, quality, referenceImage: normalizedReferenceImage })
     : buildDemoPanoramaScene(prompt, quality);
 }
 
@@ -67,10 +68,13 @@ function getClassAccessCode(rootDir) {
   return "";
 }
 
-async function buildLivePanorama({ apiKey, prompt, quality }) {
+async function buildLivePanorama({ apiKey, prompt, quality, referenceImage }) {
   const scenePlan = await createScenePlan(apiKey, prompt);
   const size = quality === "medium" ? "3072x1536" : "2048x1024";
-  const image = await generateImage(apiKey, buildPanoramaPrompt(scenePlan, prompt), quality, size);
+  const imagePrompt = buildPanoramaPrompt(scenePlan, prompt, Boolean(referenceImage));
+  const image = referenceImage
+    ? await editImageWithReference(apiKey, imagePrompt, quality, size, referenceImage)
+    : await generateImage(apiKey, imagePrompt, quality, size);
 
   return {
     mode: "openai",
@@ -122,9 +126,9 @@ ${prompt}
   `.trim();
 
   const payload = await callOpenAI(apiKey, "https://api.openai.com/v1/responses", {
-    model: "gpt-5.4",
+    model: "gpt-5.4-mini",
     input: planPrompt,
-    max_output_tokens: 900,
+    max_output_tokens: 500,
   });
 
   const rawText = extractTextOutput(payload);
@@ -141,7 +145,7 @@ ${prompt}
   };
 }
 
-function buildPanoramaPrompt(scenePlan, originalPrompt) {
+function buildPanoramaPrompt(scenePlan, originalPrompt, includesReferenceImage = false) {
   return `
 Draw one true 2:1 equirectangular 360 panorama for students to explore.
 
@@ -155,6 +159,8 @@ Scene:
 
 Panorama brief:
 ${scenePlan.panoramaPrompt}
+
+${includesReferenceImage ? "Use the attached square crop as reference for visual continuity near the portal entrance, but expand it into a full new 360 equirectangular destination." : ""}
 
 Requirements:
 - true equirectangular projection, full 360 degree spherical environment
@@ -196,6 +202,28 @@ async function generateImage(apiKey, prompt, quality, size) {
   throw new Error("OpenAI image generation returned no usable image payload.");
 }
 
+async function editImageWithReference(apiKey, prompt, quality, size, referenceImage) {
+  const form = new FormData();
+  const referenceFile = dataUrlToFile(referenceImage, "portal-reference.png");
+
+  form.append("model", "gpt-image-2");
+  form.append("image[]", referenceFile);
+  form.append("prompt", prompt);
+  form.append("size", size);
+  form.append("quality", quality);
+  form.append("output_format", "jpeg");
+  form.append("output_compression", "88");
+
+  const payload = await callOpenAIForm(apiKey, "https://api.openai.com/v1/images/edits", form);
+  const imageData = payload?.data?.[0];
+
+  if (typeof imageData?.b64_json === "string" && imageData.b64_json.length > 0) {
+    return `data:image/jpeg;base64,${imageData.b64_json}`;
+  }
+
+  throw new Error("OpenAI image edit returned no usable image payload.");
+}
+
 async function callOpenAI(apiKey, url, body) {
   const response = await fetch(url, {
     method: "POST",
@@ -214,6 +242,46 @@ async function callOpenAI(apiKey, url, body) {
   }
 
   return payload;
+}
+
+async function callOpenAIForm(apiKey, url, form) {
+  const response = await fetch(url, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+    },
+    body: form,
+  });
+  const payload = await response.json().catch(() => ({}));
+
+  if (!response.ok) {
+    throw new Error(
+      payload?.error?.message || payload?.message || `OpenAI request failed with status ${response.status}.`,
+    );
+  }
+
+  return payload;
+}
+
+function normalizeReferenceImage(referenceImage) {
+  if (typeof referenceImage !== "string") {
+    return "";
+  }
+
+  const trimmed = referenceImage.trim();
+  return /^data:image\/(png|jpeg|jpg|webp);base64,/i.test(trimmed) ? trimmed : "";
+}
+
+function dataUrlToFile(dataUrl, filename) {
+  const match = dataUrl.match(/^data:(image\/(?:png|jpeg|jpg|webp));base64,(.+)$/i);
+
+  if (!match) {
+    throw new Error("Reference image must be a base64 image data URL.");
+  }
+
+  const mimeType = match[1].toLowerCase() === "image/jpg" ? "image/jpeg" : match[1].toLowerCase();
+  const bytes = Buffer.from(match[2], "base64");
+  return new File([bytes], filename, { type: mimeType });
 }
 
 function buildMockPanorama({ title, subtitle }) {
