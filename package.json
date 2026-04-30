@@ -4,6 +4,7 @@
   "description": "A classroom-friendly 360 image explorer powered by OpenAI image generation.",
   "scripts": {
     "dev": "concurrently -n client,server -c bgBlue.bold,bgMagenta.bold \"vite\" \"node --watch server/server.mjs\"",
+    "test": "node --test --import tsx tests/*.test.ts",
     "build": "tsc -p tsconfig.json --noEmit && vite build",
     "preview": "vite preview",
     "start": "NODE_ENV=production node server/server.mjs"
@@ -30,6 +31,7 @@
     "@types/three": "^0.184.0",
     "@vitejs/plugin-react": "^6.0.1",
     "concurrently": "^9.2.1",
+    "tsx": "^4.21.0",
     "typescript": "^6.0.3",
     "vite": "^8.0.9"
   }
