@@ -29,7 +29,6 @@ const cursorZoomFocus = 0.8;
 const portalDistance = 480;
 const portalSize = 34;
 const dragClickThreshold = 7;
-const keyboardPortalFocusDeg = 18;
 
 interface PortalVisual {
   group: THREE.Group;
@@ -184,8 +183,52 @@ const PanoramaViewer = forwardRef<PanoramaViewerHandle, PanoramaViewerProps>(fun
     let frameId = 0;
     let lastFrameTime = performance.now();
     let pointerStart: { x: number; y: number } | null = null;
+    let lastPointer: { clientX: number; clientY: number; isInside: boolean } | null = null;
     const pressedKeys = new Set<string>();
     const keyVelocity = { yaw: 0, pitch: 0, zoom: 0 };
+
+    const setRaycastPointer = (clientX: number, clientY: number) => {
+      const rect = renderer.domElement.getBoundingClientRect();
+      pointer.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+      pointer.y = -(((clientY - rect.top) / rect.height) * 2 - 1);
+      raycaster.setFromCamera(pointer, camera);
+
+      return rect;
+    };
+
+    const findPortalAtPointer = (clientX: number, clientY: number) => {
+      setRaycastPointer(clientX, clientY);
+      const portalHit = raycaster.intersectObjects(
+        [...portalMeshes.values()].map((visual) => visual.hitMesh),
+        false,
+      )[0];
+
+      if (!portalHit?.object.userData.portalId) {
+        return null;
+      }
+
+      return portalsRef.current.find((item) => item.id === portalHit.object.userData.portalId) ?? null;
+    };
+
+    const placePortalAtPointer = (clientX: number, clientY: number) => {
+      const rect = setRaycastPointer(clientX, clientY);
+      const sphereHit = raycaster.intersectObject(sphere, false)[0];
+
+      if (!sphereHit) {
+        return false;
+      }
+
+      const { yaw, pitch } = vectorToYawPitch(sphereHit.point.clone().normalize());
+      onPlacePortalRef.current?.({
+        yaw,
+        pitch,
+        x: clientX - rect.left,
+        y: clientY - rect.top,
+        referenceImage: capturePortalReference(renderer.domElement, clientX, clientY),
+      });
+
+      return true;
+    };
 
     const applyKeyboardMotion = (deltaSeconds: number) => {
       const yawTarget =
@@ -262,9 +305,12 @@ const PanoramaViewer = forwardRef<PanoramaViewerHandle, PanoramaViewerProps>(fun
 
     const onPointerDown = (event: PointerEvent) => {
       pointerStart = { x: event.clientX, y: event.clientY };
+      lastPointer = { clientX: event.clientX, clientY: event.clientY, isInside: true };
     };
 
     const onPointerMove = (event: PointerEvent) => {
+      lastPointer = { clientX: event.clientX, clientY: event.clientY, isInside: true };
+
       if (!isAddingPortalRef.current) {
         return;
       }
@@ -278,6 +324,9 @@ const PanoramaViewer = forwardRef<PanoramaViewerHandle, PanoramaViewerProps>(fun
     };
 
     const onPointerLeave = () => {
+      if (lastPointer) {
+        lastPointer = { ...lastPointer, isInside: false };
+      }
       setAimPosition((current) => ({ ...current, isInside: false }));
     };
 
@@ -293,10 +342,7 @@ const PanoramaViewer = forwardRef<PanoramaViewerHandle, PanoramaViewerProps>(fun
         return;
       }
 
-      const rect = renderer.domElement.getBoundingClientRect();
-      pointer.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
-      pointer.y = -(((event.clientY - rect.top) / rect.height) * 2 - 1);
-      raycaster.setFromCamera(pointer, camera);
+      setRaycastPointer(event.clientX, event.clientY);
 
       const portalHit = raycaster.intersectObjects(
         [...portalMeshes.values()].map((visual) => visual.hitMesh),
@@ -315,19 +361,7 @@ const PanoramaViewer = forwardRef<PanoramaViewerHandle, PanoramaViewerProps>(fun
         return;
       }
 
-      const sphereHit = raycaster.intersectObject(sphere, false)[0];
-      if (!sphereHit) {
-        return;
-      }
-
-      const { yaw, pitch } = vectorToYawPitch(sphereHit.point.clone().normalize());
-      onPlacePortalRef.current?.({
-        yaw,
-        pitch,
-        x: event.clientX - rect.left,
-        y: event.clientY - rect.top,
-        referenceImage: capturePortalReference(renderer.domElement, event.clientX, event.clientY),
-      });
+      placePortalAtPointer(event.clientX, event.clientY);
     };
 
     const onKeyDown = (event: KeyboardEvent) => {
@@ -346,7 +380,9 @@ const PanoramaViewer = forwardRef<PanoramaViewerHandle, PanoramaViewerProps>(fun
       const key = event.key.toLowerCase();
       if (key === " ") {
         event.preventDefault();
-        onTogglePortalPlacementRef.current?.();
+        if (!lastPointer?.isInside || !placePortalAtPointer(lastPointer.clientX, lastPointer.clientY)) {
+          onTogglePortalPlacementRef.current?.();
+        }
         return;
       }
 
@@ -357,9 +393,11 @@ const PanoramaViewer = forwardRef<PanoramaViewerHandle, PanoramaViewerProps>(fun
       }
 
       if (key === "enter") {
-        const focusedPortal = findFocusedPortal(portalsRef.current, camera);
+        const focusedPortal = lastPointer?.isInside
+          ? findPortalAtPointer(lastPointer.clientX, lastPointer.clientY)
+          : null;
 
-        if (focusedPortal) {
+        if (focusedPortal?.status === "ready") {
           event.preventDefault();
           onActivatePortalRef.current?.(focusedPortal);
         }
@@ -566,33 +604,6 @@ function vectorToYawPitch(vector: THREE.Vector3) {
     yaw: THREE.MathUtils.radToDeg(Math.atan2(vector.x, -vector.z)),
     pitch: THREE.MathUtils.radToDeg(Math.asin(vector.y)),
   };
-}
-
-function findFocusedPortal(portals: Portal[], camera: THREE.PerspectiveCamera) {
-  const cameraDirection = new THREE.Vector3();
-  camera.getWorldDirection(cameraDirection);
-
-  let nearest: { portal: Portal; angleDeg: number } | null = null;
-
-  for (const portal of portals) {
-    if (portal.status !== "ready") {
-      continue;
-    }
-
-    const portalDirection = yawPitchToVector(portal.yaw, portal.pitch);
-    const angleDeg = THREE.MathUtils.radToDeg(cameraDirection.angleTo(portalDirection));
-
-    if (!nearest || angleDeg < nearest.angleDeg) {
-      nearest = { portal, angleDeg };
-    }
-  }
-
-  if (!nearest) {
-    return null;
-  }
-
-  const focusThreshold = Math.max(nearest.portal.radiusDeg * 1.35, keyboardPortalFocusDeg);
-  return nearest.angleDeg <= focusThreshold ? nearest.portal : null;
 }
 
 function capturePortalReference(canvas: HTMLCanvasElement, clientX: number, clientY: number) {
