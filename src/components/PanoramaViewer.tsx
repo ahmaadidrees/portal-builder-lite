@@ -9,6 +9,8 @@ interface PanoramaViewerProps {
   portals?: Portal[];
   onPlacePortal?: (position: { yaw: number; pitch: number; x: number; y: number; referenceImage?: string }) => void;
   onActivatePortal?: (portal: Portal) => void;
+  onCancelPortalPlacement?: () => void;
+  onTogglePortalPlacement?: () => void;
 }
 
 export interface PanoramaViewerHandle {
@@ -27,6 +29,7 @@ const cursorZoomFocus = 0.8;
 const portalDistance = 480;
 const portalSize = 34;
 const dragClickThreshold = 7;
+const keyboardPortalFocusDeg = 18;
 
 interface PortalVisual {
   group: THREE.Group;
@@ -37,7 +40,15 @@ interface PortalVisual {
 }
 
 const PanoramaViewer = forwardRef<PanoramaViewerHandle, PanoramaViewerProps>(function PanoramaViewer(
-  { image, isAddingPortal = false, portals = [], onActivatePortal, onPlacePortal },
+  {
+    image,
+    isAddingPortal = false,
+    portals = [],
+    onActivatePortal,
+    onCancelPortalPlacement,
+    onPlacePortal,
+    onTogglePortalPlacement,
+  },
   ref,
 ) {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -47,15 +58,19 @@ const PanoramaViewer = forwardRef<PanoramaViewerHandle, PanoramaViewerProps>(fun
   const isAddingPortalRef = useRef(isAddingPortal);
   const portalsRef = useRef(portals);
   const onActivatePortalRef = useRef(onActivatePortal);
+  const onCancelPortalPlacementRef = useRef(onCancelPortalPlacement);
   const onPlacePortalRef = useRef(onPlacePortal);
+  const onTogglePortalPlacementRef = useRef(onTogglePortalPlacement);
   const [aimPosition, setAimPosition] = useState({ x: 0, y: 0, isInside: false });
 
   useEffect(() => {
     isAddingPortalRef.current = isAddingPortal;
     portalsRef.current = portals;
     onActivatePortalRef.current = onActivatePortal;
+    onCancelPortalPlacementRef.current = onCancelPortalPlacement;
     onPlacePortalRef.current = onPlacePortal;
-  }, [isAddingPortal, onActivatePortal, onPlacePortal, portals]);
+    onTogglePortalPlacementRef.current = onTogglePortalPlacement;
+  }, [isAddingPortal, onActivatePortal, onCancelPortalPlacement, onPlacePortal, onTogglePortalPlacement, portals]);
 
   useImperativeHandle(ref, () => ({
     resetView() {
@@ -329,6 +344,28 @@ const PanoramaViewer = forwardRef<PanoramaViewerHandle, PanoramaViewerProps>(fun
       }
 
       const key = event.key.toLowerCase();
+      if (key === " ") {
+        event.preventDefault();
+        onTogglePortalPlacementRef.current?.();
+        return;
+      }
+
+      if (key === "escape") {
+        event.preventDefault();
+        onCancelPortalPlacementRef.current?.();
+        return;
+      }
+
+      if (key === "enter") {
+        const focusedPortal = findFocusedPortal(portalsRef.current, camera);
+
+        if (focusedPortal) {
+          event.preventDefault();
+          onActivatePortalRef.current?.(focusedPortal);
+        }
+        return;
+      }
+
       if (["w", "a", "s", "d", "arrowup", "arrowdown"].includes(key)) {
         event.preventDefault();
         pressedKeys.add(key);
@@ -529,6 +566,33 @@ function vectorToYawPitch(vector: THREE.Vector3) {
     yaw: THREE.MathUtils.radToDeg(Math.atan2(vector.x, -vector.z)),
     pitch: THREE.MathUtils.radToDeg(Math.asin(vector.y)),
   };
+}
+
+function findFocusedPortal(portals: Portal[], camera: THREE.PerspectiveCamera) {
+  const cameraDirection = new THREE.Vector3();
+  camera.getWorldDirection(cameraDirection);
+
+  let nearest: { portal: Portal; angleDeg: number } | null = null;
+
+  for (const portal of portals) {
+    if (portal.status !== "ready") {
+      continue;
+    }
+
+    const portalDirection = yawPitchToVector(portal.yaw, portal.pitch);
+    const angleDeg = THREE.MathUtils.radToDeg(cameraDirection.angleTo(portalDirection));
+
+    if (!nearest || angleDeg < nearest.angleDeg) {
+      nearest = { portal, angleDeg };
+    }
+  }
+
+  if (!nearest) {
+    return null;
+  }
+
+  const focusThreshold = Math.max(nearest.portal.radiusDeg * 1.35, keyboardPortalFocusDeg);
+  return nearest.angleDeg <= focusThreshold ? nearest.portal : null;
 }
 
 function capturePortalReference(canvas: HTMLCanvasElement, clientX: number, clientY: number) {

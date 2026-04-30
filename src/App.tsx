@@ -284,6 +284,26 @@ export default function App() {
     setIsAddingPortal(false);
   }
 
+  function togglePortalPlacement() {
+    if (!scene?.image) {
+      return;
+    }
+
+    if (returnTarget) {
+      setIsAddingPortal(true);
+      return;
+    }
+
+    setPortalDraft(null);
+    setIsAddingPortal((value) => !value);
+  }
+
+  function cancelPortalPlacement() {
+    setPortalDraft(null);
+    setIsAddingPortal(false);
+    setError("");
+  }
+
   function removePortal(portalId: string) {
     setWorld((currentWorld) => (currentWorld ? deletePortal(currentWorld, portalId) : currentWorld));
   }
@@ -442,7 +462,9 @@ export default function App() {
                     : []),
                 ]}
                 onActivatePortal={activatePortal}
+                onCancelPortalPlacement={cancelPortalPlacement}
                 onPlacePortal={placePortal}
+                onTogglePortalPlacement={togglePortalPlacement}
               />
               <div className="viewer-controls" aria-label="Panorama controls">
                 <span className="viewer-hint">
@@ -455,13 +477,7 @@ export default function App() {
                 <button
                   type="button"
                   className={isAddingPortal ? "portal-gun-button active-control" : "portal-gun-button"}
-                  onClick={() => {
-                    if (returnTarget) {
-                      setIsAddingPortal(true);
-                      return;
-                    }
-                    setIsAddingPortal((value) => !value);
-                  }}
+                  onClick={togglePortalPlacement}
                 >
                   <span className="portal-gun-icon" />
                   <span>{returnTarget ? "Back" : "Portal"}</span>
