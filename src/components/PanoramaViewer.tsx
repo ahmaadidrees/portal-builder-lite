@@ -617,13 +617,13 @@ function capturePortalReference(canvas: HTMLCanvasElement, clientX: number, clie
   const sourceY = THREE.MathUtils.clamp(centerY - cropSize / 2, 0, Math.max(canvas.height - cropSize, 0));
   const output = document.createElement("canvas");
 
-  output.width = 512;
-  output.height = 512;
+  output.width = 320;
+  output.height = 320;
   output
     .getContext("2d")
     ?.drawImage(canvas, sourceX, sourceY, cropSize, cropSize, 0, 0, output.width, output.height);
 
-  return output.toDataURL("image/png");
+  return output.toDataURL("image/jpeg", 0.72);
 }
 
 function disposeMaterial(material: THREE.Material | THREE.Material[]) {

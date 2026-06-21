@@ -1,6 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import PanoramaViewer, { type PanoramaViewerHandle } from "./components/PanoramaViewer";
 import {
+  buildPortalLabel,
+  buildPortalRequest,
+  defaultPortalMode,
+} from "./portalGeneration";
+import {
   createInitialPortalWorld,
   deleteNode,
   deletePortal,
@@ -17,10 +22,10 @@ import {
 } from "./portalWorld";
 
 const starterPrompts = [
-  "A floating rainforest research station in 2080",
-  "A moonlit harbor city in ancient Alexandria",
-  "A kid-safe Mars colony built inside lava tubes",
-  "A tiny medieval castle town preparing for a festival",
+  "Floating rainforest lab",
+  "Moonlit Alexandria harbor",
+  "Mars lava-tube colony",
+  "Medieval festival town",
 ];
 
 const accessCodeStorageKey = "image-explorer-access-code";
@@ -33,13 +38,14 @@ export default function App() {
   const [prompt, setPrompt] = useState(starterPrompts[0]);
   const [quality, setQuality] = useState<"low" | "medium">("low");
   const [world, setWorld] = useState<PortalWorld | null>(null);
-  const [portalMode, setPortalMode] = useState<PortalMode>("generate");
+  const [portalMode, setPortalMode] = useState<PortalMode>(defaultPortalMode);
   const [portalPrompt, setPortalPrompt] = useState("");
   const [selectedTargetNodeId, setSelectedTargetNodeId] = useState("");
   const [portalDraft, setPortalDraft] = useState<PortalDraft | null>(null);
   const [useViewReference, setUseViewReference] = useState(true);
   const [returnTarget, setReturnTarget] = useState<{ nodeId: string; title: string } | null>(null);
   const [isAddingPortal, setIsAddingPortal] = useState(false);
+  const [isInspectorOpen, setIsInspectorOpen] = useState(false);
   const [readyNotice, setReadyNotice] = useState("");
   const [transitionPortal, setTransitionPortal] = useState<Portal | null>(null);
   const [isGenerating, setIsGenerating] = useState(false);
@@ -50,6 +56,13 @@ export default function App() {
   const activePortals = world ? getPortalsForNode(world) : [];
   const linkableNodes = world?.nodes.filter((node) => node.id !== world.currentNodeId) ?? [];
   const isLanding = !world && !isGenerating;
+  const portalBuilderStatus = returnTarget
+    ? `Return route to ${returnTarget.title}`
+    : portalDraft
+      ? "Destination anchor selected"
+      : portalMode === "link"
+        ? "Connect an existing place"
+        : "Create a destination";
 
   useEffect(() => {
     const savedCode = window.localStorage.getItem(accessCodeStorageKey);
@@ -116,6 +129,7 @@ export default function App() {
       setReturnTarget(null);
       setReadyNotice("");
       setIsAddingPortal(false);
+      setIsInspectorOpen(false);
     } catch (caughtError) {
       setError(caughtError instanceof Error ? caughtError.message : "Could not generate panorama.");
     } finally {
@@ -158,14 +172,22 @@ export default function App() {
       setPortalDraft(null);
       setPortalPrompt("");
       setReturnTarget(null);
-      setPortalMode("generate");
+      setPortalMode(defaultPortalMode);
       setError("");
       return;
     }
 
     const sourceNodeId = world.currentNodeId;
-    const label = destination.split(/[,.]/)[0]?.trim().slice(0, 34) || "Reference Portal";
-    const generationPrompt = buildPortalPrompt(scene, destination, portalDraft, shouldUseReference);
+    const label = buildPortalLabel(destination);
+    const portalRequest = buildPortalRequest({
+      accessCode,
+      destination,
+      portalPosition: portalDraft,
+      quality,
+      referenceImage: portalDraft.referenceImage,
+      scene,
+      useReference: shouldUseReference,
+    });
     const nextWorld = placePendingPortal(world, {
       label,
       pitch: portalDraft.pitch,
@@ -185,12 +207,7 @@ export default function App() {
       const response = await fetch("/api/panorama", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          prompt: generationPrompt,
-          quality,
-          accessCode,
-          referenceImage: shouldUseReference ? portalDraft.referenceImage : undefined,
-        }),
+        body: JSON.stringify(portalRequest),
       });
       const data = (await response.json()) as PanoramaScene | { error?: string };
 
@@ -204,7 +221,7 @@ export default function App() {
       }
 
       setWorld((currentWorld) => (currentWorld ? markPortalReady(currentWorld, { portalId: portal.id, scene: data as PanoramaScene }) : currentWorld));
-      setReadyNotice(`${label} is ready.`);
+      setReadyNotice(`Portal ready: ${label}`);
     } catch (caughtError) {
       setWorld((currentWorld) => (currentWorld ? markPortalFailed(currentWorld, portal.id) : currentWorld));
       setError(caughtError instanceof Error ? caughtError.message : "Could not generate portal.");
@@ -234,6 +251,7 @@ export default function App() {
         setPortalPrompt("");
         setSelectedTargetNodeId(portal.sourceNodeId);
         setIsAddingPortal(true);
+        setIsInspectorOpen(true);
       }
     }, 520);
     window.setTimeout(() => setTransitionPortal(null), 980);
@@ -276,12 +294,15 @@ export default function App() {
       );
       setReturnTarget(null);
       setIsAddingPortal(false);
-      setReadyNotice(`Return portal to ${returnTarget.title} added.`);
+      setIsInspectorOpen(true);
+      setReadyNotice(`Return route added: ${returnTarget.title}`);
       return;
     }
 
+    setPortalMode(defaultPortalMode);
     setPortalDraft(position);
     setIsAddingPortal(false);
+    setIsInspectorOpen(false);
   }
 
   function togglePortalPlacement() {
@@ -291,9 +312,11 @@ export default function App() {
 
     if (returnTarget) {
       setIsAddingPortal(true);
+      setIsInspectorOpen(true);
       return;
     }
 
+    setPortalMode(defaultPortalMode);
     setPortalDraft(null);
     setIsAddingPortal((value) => !value);
   }
@@ -320,8 +343,8 @@ export default function App() {
       <main className="gate-shell">
         <section className="gate-card">
           <p className="eyebrow">Image Explorer</p>
-          <h1>Enter your class code.</h1>
-          <p>Ask your teacher for today&apos;s access code before generating 360 images.</p>
+          <h1>Class access</h1>
+          <p>Enter the access code to open the 360 workspace.</p>
           <div className="gate-form">
             <input
               autoFocus
@@ -336,7 +359,7 @@ export default function App() {
               }}
             />
             <button className="primary-button" type="button" onClick={unlockApp}>
-              Unlock
+              Enter
             </button>
           </div>
           {error ? <p className="error-line">{error}</p> : null}
@@ -353,13 +376,13 @@ export default function App() {
         </button>
         <section className="landing-composer" aria-label="Start a world">
           <p className="eyebrow">Image Explorer</p>
-          <h1>Start a world</h1>
+          <h1>Build a 360 world</h1>
           <div className="chat-composer">
             <input
               autoFocus
               value={prompt}
               onChange={(event) => setPrompt(event.target.value)}
-              placeholder="Start a world..."
+              placeholder="Describe a place..."
               onKeyDown={(event) => {
                 if (event.key === "Enter") {
                   void generatePanorama();
@@ -408,35 +431,44 @@ export default function App() {
           {readyNotice}
         </button>
       ) : null}
-      {returnTarget ? (
-        <button
-          className="return-placement-banner"
-          type="button"
-          onClick={() => {
-            setIsAddingPortal(true);
-            setPortalMode("link");
-            setSelectedTargetNodeId(returnTarget.nodeId);
-          }}
-        >
-          Place return portal to {returnTarget.title}
-        </button>
-      ) : null}
-
       <section className="immersive-layout">
         <article className="viewer-card immersive-viewer" ref={viewerRef}>
           {transitionPortal ? <div className="portal-transition" aria-hidden="true" /> : null}
-          <button className="viewer-fullscreen-button" type="button" onClick={requestFullscreen} disabled={!scene?.image}>
-            Full Screen
-          </button>
-          <button className="viewer-map-button" type="button" aria-label="World map">
+          <div className={isInspectorOpen ? "viewer-topbar panel-open" : "viewer-topbar"}>
+            <div className="viewer-title-block">
+              <p className="eyebrow">Image Explorer</p>
+              <div className="viewer-title-row">
+                <strong>{scene?.title ?? "Portal world"}</strong>
+                {world ? (
+                  <span className="viewer-meta">
+                    {world.nodes.length} pano{world.nodes.length === 1 ? "" : "s"} · {world.portals.length} portal{world.portals.length === 1 ? "" : "s"}
+                  </span>
+                ) : null}
+              </div>
+            </div>
+            <div className="viewer-topbar-actions">
+              <button
+                className="viewer-panel-button"
+                type="button"
+                onClick={() => setIsInspectorOpen((value) => !value)}
+                aria-controls="portal-inspector"
+                aria-expanded={isInspectorOpen}
+              >
+                {isInspectorOpen ? "Hide" : "Portals"}
+              </button>
+              <button className="viewer-fullscreen-button" type="button" onClick={requestFullscreen} disabled={!scene?.image}>
+                Full
+              </button>
+            </div>
+          </div>
+          <button
+            className="viewer-map-button"
+            type="button"
+            onClick={() => setIsInspectorOpen(true)}
+            aria-label="Open places and portals"
+          >
             ◌
           </button>
-          {world ? (
-            <div className="viewer-status-chip">
-              {world.nodes.length} pano{world.nodes.length === 1 ? "" : "s"} / {world.portals.length} portal{world.portals.length === 1 ? "" : "s"}
-            </div>
-          ) : null}
-
           {scene?.image ? (
             <>
               <PanoramaViewer
@@ -466,13 +498,13 @@ export default function App() {
                 onPlacePortal={placePortal}
                 onTogglePortalPlacement={togglePortalPlacement}
               />
-              <div className="viewer-controls" aria-label="Panorama controls">
+              <div className={isInspectorOpen ? "viewer-controls panel-open" : "viewer-controls"} aria-label="Panorama controls">
                 <span className="viewer-hint">
                   {returnTarget && isAddingPortal
                     ? `Click where Back to ${returnTarget.title} should go`
                     : isAddingPortal
-                      ? "Click inside the pano to place a portal"
-                      : "Scroll over a detail to zoom there"}
+                      ? "Place portal"
+                      : "Explore"}
                 </span>
                 <button
                   type="button"
@@ -480,7 +512,7 @@ export default function App() {
                   onClick={togglePortalPlacement}
                 >
                   <span className="portal-gun-icon" />
-                  <span>{returnTarget ? "Back" : "Portal"}</span>
+                  <span>{returnTarget ? "Back" : "New Portal"}</span>
                 </button>
                 <button type="button" onClick={() => panoramaRef.current?.zoomIn()} aria-label="Zoom in">
                   +
@@ -488,7 +520,7 @@ export default function App() {
                 <button type="button" onClick={() => panoramaRef.current?.zoomOut()} aria-label="Zoom out">
                   -
                 </button>
-                <button type="button" onClick={() => panoramaRef.current?.resetView()}>
+                <button type="button" onClick={() => panoramaRef.current?.resetView()} aria-label="Reset view">
                   Reset
                 </button>
               </div>
@@ -556,16 +588,38 @@ export default function App() {
           )}
         </article>
 
-        <aside className="info-panel compact floating-panel">
-          <div className={returnTarget ? "return-panel" : ""}>
-            <p className="eyebrow">Portal Builder</p>
-            <p>
-              {returnTarget
-                ? `Click in the panorama where Back to ${returnTarget.title} should appear.`
-                : portalDraft
-                  ? "Portal position set."
-                  : "Click Portal, then click in the panorama."}
-            </p>
+        <button
+          className={isInspectorOpen ? "inspector-rail open" : "inspector-rail"}
+          type="button"
+          onClick={() => setIsInspectorOpen((value) => !value)}
+          aria-controls="portal-inspector"
+          aria-expanded={isInspectorOpen}
+        >
+          <span>{isInspectorOpen ? "Close" : "Open"}</span>
+          <strong>Portals</strong>
+        </button>
+
+        <aside
+          id="portal-inspector"
+          className={isInspectorOpen ? "portal-inspector floating-panel open" : "portal-inspector floating-panel"}
+          aria-hidden={!isInspectorOpen}
+          inert={!isInspectorOpen}
+        >
+          <div className="inspector-header">
+            <div>
+              <p className="eyebrow">Portal Map</p>
+              <h2>{scene?.title ?? "World"}</h2>
+            </div>
+            <button className="inspector-close-button" type="button" onClick={() => setIsInspectorOpen(false)} aria-label="Close portal panel">
+              ×
+            </button>
+          </div>
+
+          <div className={returnTarget ? "builder-card return-panel" : "builder-card"}>
+            <div className="builder-card-header">
+              <span className="builder-status-dot" />
+              <strong>{portalBuilderStatus}</strong>
+            </div>
             {returnTarget ? (
               <div className="return-actions">
                 <button className="primary-button wide-button" type="button" onClick={() => setIsAddingPortal(true)}>
@@ -583,18 +637,32 @@ export default function App() {
                 </button>
               </div>
             ) : (
-              <div className="segmented portal-mode-control">
-                {(["generate", "link"] as const).map((mode) => (
-                  <button
-                    key={mode}
-                    className={portalMode === mode ? "segment active" : "segment"}
-                    type="button"
-                    onClick={() => setPortalMode(mode)}
-                    disabled={!scene || (mode === "link" && linkableNodes.length === 0)}
-                  >
-                    {mode === "generate" ? "New" : "Existing"}
-                  </button>
-                ))}
+              <div className="portal-action-stack">
+                <button
+                  className={portalMode === "generate" ? "primary-button wide-button active" : "primary-button wide-button"}
+                  type="button"
+                  onClick={() => {
+                    setPortalMode(defaultPortalMode);
+                    setPortalDraft(null);
+                    setIsAddingPortal(true);
+                    setIsInspectorOpen(false);
+                  }}
+                  disabled={!scene}
+                >
+                  New Portal
+                </button>
+                <button
+                  className={portalMode === "link" ? "ghost-button wide-button active" : "ghost-button wide-button"}
+                  type="button"
+                  onClick={() => {
+                    setPortalMode("link");
+                    setPortalDraft(null);
+                    setIsAddingPortal(true);
+                  }}
+                  disabled={!scene || linkableNodes.length === 0}
+                >
+                  Connect
+                </button>
               </div>
             )}
             {!returnTarget ? (
@@ -615,18 +683,25 @@ export default function App() {
                 ) : null}
                 <p className="panel-note">
                   {portalDraft
-                    ? useViewReference
-                      ? "Text is optional; the click view is sent as reference."
-                      : "Use the prompt next to the portal."
-                    : "Use the portal gun to pick a spot."}
+                    ? portalMode === "link"
+                      ? "Select a destination, then place the route in the panorama."
+                      : useViewReference
+                        ? "A small view reference keeps the next pano visually connected."
+                        : "Describe the destination from the placed portal."
+                    : portalMode === "link"
+                      ? "Select a destination, then click where the route should appear."
+                      : "Place a portal in the panorama to create the next destination."}
                 </p>
               </>
             ) : null}
           </div>
 
           {world ? (
-            <div>
-              <p className="eyebrow">Current Portals</p>
+            <section className="inspector-section">
+              <div className="section-heading">
+                <p className="eyebrow">Routes</p>
+                <span>{activePortals.length}</span>
+              </div>
               <div className="portal-list">
                 {activePortals.length ? (
                   activePortals.map((portal) => (
@@ -647,7 +722,7 @@ export default function App() {
                             : portal.status === "ready"
                               ? portal.kind === "return"
                                 ? "Back"
-                                : "Enter"
+                                : "Open"
                               : "Failed"}
                         </small>
                       </button>
@@ -657,15 +732,18 @@ export default function App() {
                     </div>
                   ))
                 ) : (
-                  <p>No portals from this pano yet.</p>
+                  <p>No routes from this pano yet.</p>
                 )}
               </div>
-            </div>
+            </section>
           ) : null}
 
           {world ? (
-            <div>
-              <p className="eyebrow">Places</p>
+            <section className="inspector-section">
+              <div className="section-heading">
+                <p className="eyebrow">Places</p>
+                <span>{world.nodes.length}</span>
+              </div>
               <div className="place-list">
                 {world.nodes.map((node) => (
                   <div key={node.id} className={node.id === world.currentNodeId ? "place-row active" : "place-row"}>
@@ -684,34 +762,11 @@ export default function App() {
                   </div>
                 ))}
               </div>
-            </div>
+            </section>
           ) : null}
 
         </aside>
       </section>
     </main>
   );
-}
-
-function buildPortalPrompt(
-  scene: PanoramaScene,
-  destination: string,
-  portalPosition: { yaw: number; pitch: number },
-  includesReferenceImage: boolean,
-) {
-  return `
-Continue this explorable 360 panorama world with a connected destination.
-
-Current world:
-- Title: ${scene.title}
-- Description: ${scene.description}
-- Existing prompt: ${scene.prompt}
-
-The user placed a portal at yaw ${Math.round(portalPosition.yaw)} degrees and pitch ${Math.round(portalPosition.pitch)} degrees.
-${includesReferenceImage ? "A cropped reference image from the exact clicked view is attached. Use it as visual continuity for materials, lighting, style, and spatial direction." : ""}
-Generate the place beyond that portal:
-${destination || "Continue naturally from the attached reference view beyond the portal."}
-
-Keep the same visual style, lighting logic, setting continuity, and classroom-safe tone. Make this a new true 2:1 equirectangular 360 panorama from a natural pause point beyond the portal.
-  `.trim();
 }
