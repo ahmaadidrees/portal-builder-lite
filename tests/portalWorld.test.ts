@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  addReturnPortal,
   createInitialPortalWorld,
   deleteNode,
   deletePortal,
@@ -203,6 +204,92 @@ test("marking a generated portal ready does not guess a return portal location",
   assert.equal(readyWorld.portals.length, 1);
   assert.equal(readyWorld.portals[0]?.sourceNodeId, "node-root");
   assert.equal(readyWorld.portals[0]?.targetNodeId, "node-2");
+});
+
+test("adding a return portal creates a ready backdoor from the child to the parent", () => {
+  const pendingWorld = placePendingPortal(
+    createInitialPortalWorld({
+      description: "A moonlit harbor city in ancient Alexandria",
+      image: "data:image/mock",
+      mode: "demo",
+      prompt: "harbor pano",
+      size: "2048x1024",
+      subtitle: "Harbor",
+      title: "Moonlit Harbor",
+    }),
+    {
+      label: "Lantern Alley",
+      prompt: "a narrow lantern-lit alley beyond the harbor",
+      sourceNodeId: "node-root",
+      yaw: 42,
+      pitch: -8,
+    },
+  );
+  const readyWorld = markPortalReady(pendingWorld, {
+    portalId: pendingWorld.portals[0]?.id ?? "",
+    scene: {
+      description: "The alley continues the same moonlit harbor world.",
+      image: "data:image/generated",
+      mode: "demo",
+      prompt: "alley pano",
+      size: "2048x1024",
+      subtitle: "Alley",
+      title: "Lantern Alley",
+    },
+  });
+
+  const withReturn = addReturnPortal(readyWorld, {
+    childNodeId: "node-2",
+    parentNodeId: "node-root",
+  });
+
+  assert.equal(withReturn.portals.length, 2);
+  assert.equal(withReturn.portals[1]?.kind, "return");
+  assert.equal(withReturn.portals[1]?.status, "ready");
+  assert.equal(withReturn.portals[1]?.sourceNodeId, "node-2");
+  assert.equal(withReturn.portals[1]?.targetNodeId, "node-root");
+  assert.match(withReturn.portals[1]?.label ?? "", /Back to Moonlit Harbor/);
+});
+
+test("adding a return portal is idempotent for the same child and parent", () => {
+  const world = createInitialPortalWorld({
+    description: "A moonlit harbor city in ancient Alexandria",
+    image: "data:image/mock",
+    mode: "demo",
+    prompt: "harbor pano",
+    size: "2048x1024",
+    subtitle: "Harbor",
+    title: "Moonlit Harbor",
+  });
+
+  const once = addReturnPortal(
+    {
+      ...world,
+      nodes: [
+        ...world.nodes,
+        {
+          description: "A lantern alley.",
+          id: "node-2",
+          image: "data:image/generated",
+          mode: "demo",
+          prompt: "alley pano",
+          size: "2048x1024",
+          subtitle: "Alley",
+          title: "Lantern Alley",
+        },
+      ],
+    },
+    {
+      childNodeId: "node-2",
+      parentNodeId: "node-root",
+    },
+  );
+  const twice = addReturnPortal(once, {
+    childNodeId: "node-2",
+    parentNodeId: "node-root",
+  });
+
+  assert.equal(twice.portals.length, 1);
 });
 
 test("linking an existing node creates a ready portal without adding a panorama", () => {

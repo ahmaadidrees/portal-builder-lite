@@ -128,6 +128,49 @@ export function linkExistingNode(
   };
 }
 
+export function addReturnPortal(
+  world: PortalWorld,
+  input: {
+    childNodeId: string;
+    parentNodeId: string;
+  },
+): PortalWorld {
+  const childNode = world.nodes.find((node) => node.id === input.childNodeId);
+  const parentNode = world.nodes.find((node) => node.id === input.parentNodeId);
+
+  if (!childNode || !parentNode) {
+    return world;
+  }
+
+  const existingReturn = world.portals.some(
+    (portal) =>
+      portal.status === "ready" &&
+      portal.kind === "return" &&
+      portal.sourceNodeId === input.childNodeId &&
+      portal.targetNodeId === input.parentNodeId,
+  );
+
+  if (existingReturn) {
+    return world;
+  }
+
+  return {
+    ...world,
+    portals: [
+      ...world.portals,
+      buildReadyPortal({
+        id: `portal-${world.portals.length + 1}`,
+        kind: "return",
+        label: `Back to ${parentNode.title}`,
+        pitch: 0,
+        sourceNodeId: childNode.id,
+        targetNodeId: parentNode.id,
+        yaw: 180,
+      }),
+    ],
+  };
+}
+
 export function markPortalFailed(world: PortalWorld, portalId: string): PortalWorld {
   return {
     ...world,

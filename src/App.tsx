@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import PanoramaViewer, { type PanoramaViewerHandle } from "./components/PanoramaViewer";
 import {
   buildPortalLabel,
@@ -6,6 +6,7 @@ import {
   defaultPortalMode,
 } from "./portalGeneration";
 import {
+  addReturnPortal,
   createInitialPortalWorld,
   deleteNode,
   deletePortal,
@@ -16,10 +17,15 @@ import {
   markPortalReady,
   moveToNode,
   placePendingPortal,
-  type PanoramaScene,
   type Portal,
   type PortalWorld,
 } from "./portalWorld";
+import {
+  statusLabel,
+  worldPacketToScene,
+  type PortalBuilderJob,
+  type WorldPacketStatus,
+} from "./portalJobs";
 
 const starterPrompts = [
   "Floating rainforest lab",
@@ -38,6 +44,7 @@ export default function App() {
   const [prompt, setPrompt] = useState(starterPrompts[0]);
   const [quality, setQuality] = useState<"low" | "medium">("low");
   const [world, setWorld] = useState<PortalWorld | null>(null);
+  const [jobsByPortalId, setJobsByPortalId] = useState<Record<string, PortalBuilderJob>>({});
   const [portalMode, setPortalMode] = useState<PortalMode>(defaultPortalMode);
   const [portalPrompt, setPortalPrompt] = useState("");
   const [selectedTargetNodeId, setSelectedTargetNodeId] = useState("");
@@ -106,28 +113,28 @@ export default function App() {
     setIsGenerating(true);
 
     try {
-      const response = await fetch("/api/panorama", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ prompt: worldPrompt, quality, accessCode }),
+      void warmPortalBuilder();
+      const createdJob = await createWorldJob({
+        prompt: worldPrompt,
+        metadata: {
+          accessCode,
+          quality,
+          role: "root",
+        },
       });
-      const data = (await response.json()) as PanoramaScene | { error?: string };
+      const readyJob = await pollWorldJob(createdJob.id);
 
-      if (!response.ok) {
-        if (response.status === 401) {
-          lockApp("Class code expired or incorrect. Enter it again.");
-          return;
-        }
-
-        throw new Error("error" in data ? data.error ?? "Could not generate panorama." : "Could not generate panorama.");
+      if (!readyJob.world?.panoramaUrl) {
+        throw new Error(readyJob.error || "Generated world did not include a panorama.");
       }
 
-      setWorld(createInitialPortalWorld(data as PanoramaScene));
+      setWorld(createInitialPortalWorld(worldPacketToScene(readyJob.world)));
+      setJobsByPortalId({});
       setPortalDraft(null);
       setPortalPrompt("");
       setSelectedTargetNodeId("");
       setReturnTarget(null);
-      setReadyNotice("");
+      setReadyNotice("Root world ready");
       setIsAddingPortal(false);
       setIsInspectorOpen(false);
     } catch (caughtError) {
@@ -204,23 +211,46 @@ export default function App() {
     setError("");
 
     try {
-      const response = await fetch("/api/panorama", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(portalRequest),
+      void warmPortalBuilder();
+      const createdJob = await createWorldJob({
+        parentWorldId: sourceNodeId,
+        portalId: portal.id,
+        prompt: portalRequest.prompt,
+        metadata: {
+          accessCode,
+          label,
+          quality: portalRequest.quality,
+          referenceImage: portalRequest.referenceImage,
+        },
       });
-      const data = (await response.json()) as PanoramaScene | { error?: string };
+      setJobsByPortalId((currentJobs) => ({ ...currentJobs, [portal.id]: createdJob }));
+      const readyJob = await pollWorldJob(createdJob.id, (job) => {
+        setJobsByPortalId((currentJobs) => ({ ...currentJobs, [portal.id]: job }));
+      });
 
-      if (!response.ok) {
-        if (response.status === 401) {
-          lockApp("Class code expired or incorrect. Enter it again.");
-          return;
+      if (!readyJob.world?.panoramaUrl) {
+        throw new Error(readyJob.error || "Generated portal did not include a panorama.");
+      }
+      const readyWorldPacket = readyJob.world;
+
+      setWorld((currentWorld) => {
+        if (!currentWorld || !currentWorld.portals.some((candidate) => candidate.id === portal.id)) {
+          return currentWorld;
         }
 
-        throw new Error("error" in data ? data.error ?? "Could not generate portal." : "Could not generate portal.");
-      }
+        const readyWorld = markPortalReady(currentWorld, {
+          portalId: portal.id,
+          scene: worldPacketToScene(readyWorldPacket),
+        });
+        const readyPortal = readyWorld.portals.find((candidate) => candidate.id === portal.id);
 
-      setWorld((currentWorld) => (currentWorld ? markPortalReady(currentWorld, { portalId: portal.id, scene: data as PanoramaScene }) : currentWorld));
+        return readyPortal?.targetNodeId
+          ? addReturnPortal(readyWorld, {
+              childNodeId: readyPortal.targetNodeId,
+              parentNodeId: sourceNodeId,
+            })
+          : readyWorld;
+      });
       setReadyNotice(`Portal ready: ${label}`);
     } catch (caughtError) {
       setWorld((currentWorld) => (currentWorld ? markPortalFailed(currentWorld, portal.id) : currentWorld));
@@ -329,6 +359,10 @@ export default function App() {
 
   function removePortal(portalId: string) {
     setWorld((currentWorld) => (currentWorld ? deletePortal(currentWorld, portalId) : currentWorld));
+    setJobsByPortalId((currentJobs) => {
+      const { [portalId]: _removedJob, ...remainingJobs } = currentJobs;
+      return remainingJobs;
+    });
   }
 
   function removeNode(nodeId: string) {
@@ -416,7 +450,7 @@ export default function App() {
       <main className="world-loading-shell">
         <div className="loading-portal" />
         <div className="loading-pill">
-          <span>Generating world</span>
+          <span>Preparing Portal Builder job</span>
           <span className="mini-spinner" />
         </div>
       </main>
@@ -436,7 +470,7 @@ export default function App() {
           {transitionPortal ? <div className="portal-transition" aria-hidden="true" /> : null}
           <div className={isInspectorOpen ? "viewer-topbar panel-open" : "viewer-topbar"}>
             <div className="viewer-title-block">
-              <p className="eyebrow">Image Explorer</p>
+              <p className="eyebrow">Portal Builder Lite</p>
               <div className="viewer-title-row">
                 <strong>{scene?.title ?? "Portal world"}</strong>
                 {world ? (
@@ -718,7 +752,7 @@ export default function App() {
                         <span>{portal.label}</span>
                         <small>
                           {portal.status === "pending"
-                            ? "Building"
+                            ? statusLabel(jobsByPortalId[portal.id]?.status ?? "queued")
                             : portal.status === "ready"
                               ? portal.kind === "return"
                                 ? "Back"
@@ -726,6 +760,16 @@ export default function App() {
                               : "Failed"}
                         </small>
                       </button>
+                      {portal.status === "pending" ? (
+                        <span
+                          className="job-meter"
+                          style={
+                            {
+                              "--job-progress": `${jobProgress(jobsByPortalId[portal.id]?.status)}%`,
+                            } as CSSProperties
+                          }
+                        />
+                      ) : null}
                       <button className="delete-button" type="button" onClick={() => removePortal(portal.id)} aria-label={`Delete ${portal.label}`}>
                         ×
                       </button>
@@ -769,4 +813,66 @@ export default function App() {
       </section>
     </main>
   );
+}
+
+async function warmPortalBuilder() {
+  await fetchJson<unknown>("/api/warm", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+  });
+}
+
+async function createWorldJob(input: {
+  prompt: string;
+  parentWorldId?: string;
+  portalId?: string;
+  metadata?: Record<string, unknown>;
+}) {
+  const job = await fetchJson<PortalBuilderJob>("/api/worlds", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+
+  if (!job.id) {
+    throw new Error("Portal Builder API did not return a job id.");
+  }
+
+  return job;
+}
+
+async function pollWorldJob(jobId: string, onUpdate?: (job: PortalBuilderJob) => void) {
+  const deadline = Date.now() + 45_000;
+
+  while (Date.now() < deadline) {
+    const job = await fetchJson<PortalBuilderJob>(`/api/jobs/${encodeURIComponent(jobId)}`);
+    onUpdate?.(job);
+
+    if (job.status === "ready" || job.status === "failed") {
+      return job;
+    }
+
+    await delay(400);
+  }
+
+  throw new Error("Portal Builder job timed out.");
+}
+
+async function fetchJson<T>(input: RequestInfo | URL, init?: RequestInit): Promise<T> {
+  const response = await fetch(input, init);
+  const payload = (await response.json().catch(() => ({}))) as T & { error?: string };
+
+  if (!response.ok) {
+    throw new Error(payload.error || `Request failed with status ${response.status}.`);
+  }
+
+  return payload;
+}
+
+function delay(ms: number) {
+  return new Promise((resolve) => window.setTimeout(resolve, ms));
+}
+
+function jobProgress(status: WorldPacketStatus | undefined) {
+  return status === "warming" ? 34 : status === "generating" ? 68 : status === "ready" ? 100 : 12;
 }
