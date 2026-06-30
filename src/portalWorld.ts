@@ -1,5 +1,5 @@
 export interface PanoramaScene {
-  mode: "demo" | "openai";
+  mode: "mock" | "runpod";
   title: string;
   subtitle: string;
   description: string;
@@ -32,6 +32,8 @@ export interface PortalWorld {
   currentNodeId: string;
   nodes: PortalNode[];
   portals: Portal[];
+  nextNodeIndex?: number;
+  nextPortalIndex?: number;
 }
 
 interface PendingPortalInput {
@@ -47,6 +49,8 @@ export function createInitialPortalWorld(scene: PanoramaScene): PortalWorld {
     currentNodeId: "node-root",
     nodes: [{ ...scene, id: "node-root" }],
     portals: [],
+    nextNodeIndex: 2,
+    nextPortalIndex: 1,
   };
 }
 
@@ -59,11 +63,11 @@ export function getPortalsForNode(world: PortalWorld, nodeId = world.currentNode
 }
 
 export function placePendingPortal(world: PortalWorld, input: PendingPortalInput): PortalWorld {
-  const portalIndex = world.portals.length + 1;
+  const { id, nextPortalIndex } = allocatePortalId(world);
   const portal: Portal = {
-    id: `portal-${portalIndex}`,
+    id,
     sourceNodeId: input.sourceNodeId,
-    label: input.label.trim() || `Portal ${portalIndex}`,
+    label: input.label.trim() || `Portal ${nextPortalIndex - 1}`,
     prompt: input.prompt.trim(),
     yaw: normalizeDegrees(input.yaw),
     pitch: clamp(input.pitch, -72, 72),
@@ -74,6 +78,7 @@ export function placePendingPortal(world: PortalWorld, input: PendingPortalInput
 
   return {
     ...world,
+    nextPortalIndex,
     portals: [...world.portals, portal],
   };
 }
@@ -85,11 +90,18 @@ export function markPortalReady(
     scene: PanoramaScene;
   },
 ): PortalWorld {
-  const nextNodeId = `node-${world.nodes.length + 1}`;
+  const portal = world.portals.find((candidate) => candidate.id === input.portalId);
+
+  if (!portal || portal.status !== "pending") {
+    return world;
+  }
+
+  const { id: nextNodeId, nextNodeIndex } = allocateNodeId(world);
   const nextNode: PortalNode = { ...input.scene, id: nextNodeId };
 
   return {
     ...world,
+    nextNodeIndex,
     nodes: [...world.nodes, nextNode],
     portals: world.portals.map((portal) =>
       portal.id === input.portalId ? { ...portal, status: "ready" as const, targetNodeId: nextNodeId } : portal,
@@ -111,12 +123,15 @@ export function linkExistingNode(
     return world;
   }
 
+  const { id, nextPortalIndex } = allocatePortalId(world);
+
   return {
     ...world,
+    nextPortalIndex,
     portals: [
       ...world.portals,
       buildReadyPortal({
-        id: `portal-${world.portals.length + 1}`,
+        id,
         kind: "link",
         label: input.label,
         pitch: input.pitch,
@@ -154,12 +169,15 @@ export function addReturnPortal(
     return world;
   }
 
+  const { id, nextPortalIndex } = allocatePortalId(world);
+
   return {
     ...world,
+    nextPortalIndex,
     portals: [
       ...world.portals,
       buildReadyPortal({
-        id: `portal-${world.portals.length + 1}`,
+        id,
         kind: "return",
         label: `Back to ${parentNode.title}`,
         pitch: 0,
@@ -218,6 +236,35 @@ function normalizeDegrees(value: number) {
 
 function clamp(value: number, min: number, max: number) {
   return Math.min(Math.max(value, min), max);
+}
+
+function allocatePortalId(world: PortalWorld) {
+  const index = world.nextPortalIndex ?? inferNextIndex(world.portals.map((portal) => portal.id), "portal");
+
+  return {
+    id: `portal-${index}`,
+    nextPortalIndex: index + 1,
+  };
+}
+
+function allocateNodeId(world: PortalWorld) {
+  const index = world.nextNodeIndex ?? inferNextIndex(world.nodes.map((node) => node.id), "node");
+
+  return {
+    id: `node-${index}`,
+    nextNodeIndex: index + 1,
+  };
+}
+
+function inferNextIndex(ids: string[], prefix: string) {
+  const maxIndex = ids.reduce((max, id) => {
+    const match = new RegExp(`^${prefix}-(\\d+)$`).exec(id);
+    const parsed = match ? Number.parseInt(match[1] ?? "", 10) : Number.NaN;
+
+    return Number.isFinite(parsed) ? Math.max(max, parsed) : max;
+  }, 0);
+
+  return maxIndex + 1;
 }
 
 function buildReadyPortal(input: {

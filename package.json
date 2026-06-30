@@ -1,7 +1,7 @@
 {
-  "name": "image-explorer",
+  "name": "portal-builder-lite",
   "version": "1.0.0",
-  "description": "A classroom-friendly 360 image explorer powered by OpenAI image generation.",
+  "description": "A classroom-friendly 360 portal builder powered by Runpod Flash.",
   "scripts": {
     "dev": "concurrently -n client,server -c bgBlue.bold,bgMagenta.bold \"vite\" \"node --watch server/server.mjs\"",
     "test": "node --test --import tsx tests/*.test.ts",

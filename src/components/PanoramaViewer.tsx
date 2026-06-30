@@ -7,7 +7,7 @@ interface PanoramaViewerProps {
   image: string;
   isAddingPortal?: boolean;
   portals?: Portal[];
-  onPlacePortal?: (position: { yaw: number; pitch: number; x: number; y: number; referenceImage?: string }) => void;
+  onPlacePortal?: (position: { yaw: number; pitch: number; x: number; y: number }) => void;
   onActivatePortal?: (portal: Portal) => void;
   onCancelPortalPlacement?: () => void;
   onTogglePortalPlacement?: () => void;
@@ -224,7 +224,6 @@ const PanoramaViewer = forwardRef<PanoramaViewerHandle, PanoramaViewerProps>(fun
         pitch,
         x: clientX - rect.left,
         y: clientY - rect.top,
-        referenceImage: capturePortalReference(renderer.domElement, clientX, clientY),
       });
 
       return true;
@@ -604,26 +603,6 @@ function vectorToYawPitch(vector: THREE.Vector3) {
     yaw: THREE.MathUtils.radToDeg(Math.atan2(vector.x, -vector.z)),
     pitch: THREE.MathUtils.radToDeg(Math.asin(vector.y)),
   };
-}
-
-function capturePortalReference(canvas: HTMLCanvasElement, clientX: number, clientY: number) {
-  const rect = canvas.getBoundingClientRect();
-  const pixelRatioX = canvas.width / Math.max(rect.width, 1);
-  const pixelRatioY = canvas.height / Math.max(rect.height, 1);
-  const centerX = (clientX - rect.left) * pixelRatioX;
-  const centerY = (clientY - rect.top) * pixelRatioY;
-  const cropSize = Math.min(canvas.width, canvas.height, 720);
-  const sourceX = THREE.MathUtils.clamp(centerX - cropSize / 2, 0, Math.max(canvas.width - cropSize, 0));
-  const sourceY = THREE.MathUtils.clamp(centerY - cropSize / 2, 0, Math.max(canvas.height - cropSize, 0));
-  const output = document.createElement("canvas");
-
-  output.width = 320;
-  output.height = 320;
-  output
-    .getContext("2d")
-    ?.drawImage(canvas, sourceX, sourceY, cropSize, cropSize, 0, 0, output.width, output.height);
-
-  return output.toDataURL("image/jpeg", 0.72);
 }
 
 function disposeMaterial(material: THREE.Material | THREE.Material[]) {

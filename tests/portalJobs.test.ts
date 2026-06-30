@@ -16,7 +16,7 @@ test("worldPacketToScene converts a ready WorldPacket into a panorama scene", ()
 
   const scene = worldPacketToScene(packet);
 
-  assert.equal(scene.mode, "demo");
+  assert.equal(scene.mode, "runpod");
   assert.equal(scene.image, "data:image/svg+xml,world");
   assert.equal(scene.prompt, packet.prompt);
   assert.equal(scene.size, "2048x1024");

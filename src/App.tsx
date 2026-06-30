@@ -34,22 +34,41 @@ const starterPrompts = [
   "Medieval festival town",
 ];
 
-const accessCodeStorageKey = "image-explorer-access-code";
 type PortalMode = "generate" | "link";
-type PortalDraft = { yaw: number; pitch: number; x: number; y: number; referenceImage?: string };
+type PortalDraft = { yaw: number; pitch: number; x: number; y: number };
+type RuntimeState = "mock" | "off" | "deploying" | "loading-model" | "warm" | "stopping" | "error";
+type RuntimeStatus = {
+  mode: string;
+  state: RuntimeState;
+  billingActive: boolean;
+  canStart: boolean;
+  canStop: boolean;
+  endpointId?: string;
+  endpointName?: string;
+  modelId?: string;
+  modelLabel?: string;
+  gpuGroup?: string;
+  cacheRoot?: string;
+  cacheVolumeName?: string;
+  lightningModelId?: string;
+  lightningWeight?: string;
+  qwenRuntimeMode?: string;
+  detail?: string;
+  lastReady?: {
+    modelLoadSeconds?: number;
+    workerId?: string;
+  } | null;
+  updatedAt?: string;
+};
 
 export default function App() {
-  const [accessCode, setAccessCode] = useState("");
-  const [isUnlocked, setIsUnlocked] = useState(false);
   const [prompt, setPrompt] = useState(starterPrompts[0]);
-  const [quality, setQuality] = useState<"low" | "medium">("low");
   const [world, setWorld] = useState<PortalWorld | null>(null);
   const [jobsByPortalId, setJobsByPortalId] = useState<Record<string, PortalBuilderJob>>({});
   const [portalMode, setPortalMode] = useState<PortalMode>(defaultPortalMode);
   const [portalPrompt, setPortalPrompt] = useState("");
   const [selectedTargetNodeId, setSelectedTargetNodeId] = useState("");
   const [portalDraft, setPortalDraft] = useState<PortalDraft | null>(null);
-  const [useViewReference, setUseViewReference] = useState(true);
   const [returnTarget, setReturnTarget] = useState<{ nodeId: string; title: string } | null>(null);
   const [isAddingPortal, setIsAddingPortal] = useState(false);
   const [isInspectorOpen, setIsInspectorOpen] = useState(false);
@@ -57,6 +76,7 @@ export default function App() {
   const [transitionPortal, setTransitionPortal] = useState<Portal | null>(null);
   const [isGenerating, setIsGenerating] = useState(false);
   const [error, setError] = useState("");
+  const [runtimeStatus, setRuntimeStatus] = useState<RuntimeStatus | null>(null);
   const viewerRef = useRef<HTMLDivElement | null>(null);
   const panoramaRef = useRef<PanoramaViewerHandle | null>(null);
   const scene = world ? getCurrentNode(world) : null;
@@ -72,40 +92,61 @@ export default function App() {
         : "Create a destination";
 
   useEffect(() => {
-    const savedCode = window.localStorage.getItem(accessCodeStorageKey);
+    let isCancelled = false;
 
-    if (savedCode) {
-      setAccessCode(savedCode);
-      setIsUnlocked(true);
+    async function refreshRuntimeStatus() {
+      try {
+        const status = await getRuntimeStatus();
+
+        if (!isCancelled) {
+          setRuntimeStatus(status);
+        }
+      } catch {
+        if (!isCancelled) {
+          setRuntimeStatus(null);
+        }
+      }
     }
+
+    void refreshRuntimeStatus();
+    const intervalId = window.setInterval(refreshRuntimeStatus, 2_000);
+
+    return () => {
+      isCancelled = true;
+      window.clearInterval(intervalId);
+    };
   }, []);
 
-  function unlockApp() {
-    const code = accessCode.trim();
-
-    if (!code) {
-      setError("Enter the class access code.");
-      return;
-    }
-
-    window.localStorage.setItem(accessCodeStorageKey, code);
-    setAccessCode(code);
-    setIsUnlocked(true);
+  async function startRuntime() {
     setError("");
+
+    try {
+      setRuntimeStatus(await startPortalRuntime());
+    } catch (caughtError) {
+      setError(caughtError instanceof Error ? caughtError.message : "Could not start the Runpod GPU.");
+    }
   }
 
-  function lockApp(message = "") {
-    window.localStorage.removeItem(accessCodeStorageKey);
-    setAccessCode("");
-    setIsUnlocked(false);
-    setError(message);
+  async function stopRuntime() {
+    setError("");
+
+    try {
+      setRuntimeStatus(await stopPortalRuntime());
+    } catch (caughtError) {
+      setError(caughtError instanceof Error ? caughtError.message : "Could not stop the Runpod GPU.");
+    }
   }
 
   async function generatePanorama() {
     const worldPrompt = prompt.trim();
+    const runtimeBlocker = getGenerationBlocker(runtimeStatus);
 
     if (!worldPrompt) {
       setError("Describe a world first.");
+      return;
+    }
+    if (runtimeBlocker) {
+      setError(runtimeBlocker);
       return;
     }
 
@@ -113,14 +154,8 @@ export default function App() {
     setIsGenerating(true);
 
     try {
-      void warmPortalBuilder();
       const createdJob = await createWorldJob({
         prompt: worldPrompt,
-        metadata: {
-          accessCode,
-          quality,
-          role: "root",
-        },
       });
       const readyJob = await pollWorldJob(createdJob.id);
 
@@ -150,12 +185,16 @@ export default function App() {
       return;
     }
 
+    const runtimeBlocker = getGenerationBlocker(runtimeStatus);
     const destination = portalPrompt.trim();
     const activePortalMode: PortalMode = returnTarget ? "link" : portalMode;
-    const shouldUseReference = activePortalMode === "generate" && useViewReference && Boolean(portalDraft.referenceImage);
 
-    if (activePortalMode === "generate" && !destination && !shouldUseReference) {
-      setError("Describe what is through the portal, or turn on view reference.");
+    if (activePortalMode === "generate" && !destination) {
+      setError("Describe what is through the portal.");
+      return;
+    }
+    if (activePortalMode === "generate" && runtimeBlocker) {
+      setError(runtimeBlocker);
       return;
     }
     if (activePortalMode === "link") {
@@ -187,18 +226,14 @@ export default function App() {
     const sourceNodeId = world.currentNodeId;
     const label = buildPortalLabel(destination);
     const portalRequest = buildPortalRequest({
-      accessCode,
       destination,
       portalPosition: portalDraft,
-      quality,
-      referenceImage: portalDraft.referenceImage,
       scene,
-      useReference: shouldUseReference,
     });
     const nextWorld = placePendingPortal(world, {
       label,
       pitch: portalDraft.pitch,
-      prompt: destination || "Continue from reference view",
+      prompt: destination,
       sourceNodeId,
       yaw: portalDraft.yaw,
     });
@@ -211,17 +246,10 @@ export default function App() {
     setError("");
 
     try {
-      void warmPortalBuilder();
       const createdJob = await createWorldJob({
         parentWorldId: sourceNodeId,
         portalId: portal.id,
         prompt: portalRequest.prompt,
-        metadata: {
-          accessCode,
-          label,
-          quality: portalRequest.quality,
-          referenceImage: portalRequest.referenceImage,
-        },
       });
       setJobsByPortalId((currentJobs) => ({ ...currentJobs, [portal.id]: createdJob }));
       const readyJob = await pollWorldJob(createdJob.id, (job) => {
@@ -372,42 +400,9 @@ export default function App() {
     setIsAddingPortal(false);
   }
 
-  if (!isUnlocked) {
-    return (
-      <main className="gate-shell">
-        <section className="gate-card">
-          <p className="eyebrow">Image Explorer</p>
-          <h1>Class access</h1>
-          <p>Enter the access code to open the 360 workspace.</p>
-          <div className="gate-form">
-            <input
-              autoFocus
-              value={accessCode}
-              onChange={(event) => setAccessCode(event.target.value)}
-              placeholder="Class code"
-              type="password"
-              onKeyDown={(event) => {
-                if (event.key === "Enter") {
-                  unlockApp();
-                }
-              }}
-            />
-            <button className="primary-button" type="button" onClick={unlockApp}>
-              Enter
-            </button>
-          </div>
-          {error ? <p className="error-line">{error}</p> : null}
-        </section>
-      </main>
-    );
-  }
-
   if (isLanding) {
     return (
       <main className="landing-shell">
-        <button className="landing-code-button" type="button" onClick={() => lockApp()} disabled={isGenerating}>
-          Change Class Code
-        </button>
         <section className="landing-composer" aria-label="Start a world">
           <p className="eyebrow">Image Explorer</p>
           <h1>Build a 360 world</h1>
@@ -427,18 +422,7 @@ export default function App() {
               →
             </button>
           </div>
-          <div className="landing-quality">
-            {(["low", "medium"] as const).map((value) => (
-              <button
-                key={value}
-                className={value === quality ? "quality-pill active" : "quality-pill"}
-                type="button"
-                onClick={() => setQuality(value)}
-              >
-                {value === "low" ? "Fast" : "Sharp"}
-              </button>
-            ))}
-          </div>
+          <RuntimeControlPanel status={runtimeStatus} onStart={startRuntime} onStop={stopRuntime} />
           {error ? <p className="error-line">{error}</p> : null}
         </section>
       </main>
@@ -450,7 +434,7 @@ export default function App() {
       <main className="world-loading-shell">
         <div className="loading-portal" />
         <div className="loading-pill">
-          <span>Preparing Portal Builder job</span>
+          <span>{runtimeLoadingLabel(runtimeStatus)}</span>
           <span className="mini-spinner" />
         </div>
       </main>
@@ -481,6 +465,7 @@ export default function App() {
               </div>
             </div>
             <div className="viewer-topbar-actions">
+              <RuntimeMiniStatus status={runtimeStatus} onStart={startRuntime} onStop={stopRuntime} />
               <button
                 className="viewer-panel-button"
                 type="button"
@@ -589,17 +574,8 @@ export default function App() {
                         autoFocus
                         value={portalPrompt}
                         onChange={(event) => setPortalPrompt(event.target.value)}
-                        placeholder={useViewReference ? "Optional direction..." : "What is through here?"}
+                        placeholder="What is through here?"
                       />
-                      <label className="reference-toggle">
-                        <input
-                          checked={useViewReference}
-                          disabled={!portalDraft.referenceImage}
-                          type="checkbox"
-                          onChange={(event) => setUseViewReference(event.target.checked)}
-                        />
-                        <span>Use view reference</span>
-                      </label>
                     </div>
                   )}
                   <button type="submit" aria-label="Submit portal">
@@ -719,9 +695,7 @@ export default function App() {
                   {portalDraft
                     ? portalMode === "link"
                       ? "Select a destination, then place the route in the panorama."
-                      : useViewReference
-                        ? "A small view reference keeps the next pano visually connected."
-                        : "Describe the destination from the placed portal."
+                      : "Describe the destination from the placed portal."
                     : portalMode === "link"
                       ? "Select a destination, then click where the route should appear."
                       : "Place a portal in the panorama to create the next destination."}
@@ -729,6 +703,8 @@ export default function App() {
               </>
             ) : null}
           </div>
+
+          <RuntimeControlPanel compact status={runtimeStatus} onStart={startRuntime} onStop={stopRuntime} />
 
           {world ? (
             <section className="inspector-section">
@@ -815,8 +791,90 @@ export default function App() {
   );
 }
 
-async function warmPortalBuilder() {
-  await fetchJson<unknown>("/api/warm", {
+function RuntimeControlPanel({
+  compact = false,
+  onStart,
+  onStop,
+  status,
+}: {
+  compact?: boolean;
+  onStart: () => void;
+  onStop: () => void;
+  status: RuntimeStatus | null;
+}) {
+  const view = describeRuntimeStatus(status);
+
+  return (
+    <section className={compact ? "runtime-panel compact" : "runtime-panel"} aria-label="Runpod runtime controls">
+      <div className="runtime-status-row">
+        <span className={`runtime-dot ${view.tone}`} />
+        <div>
+          <strong>{view.title}</strong>
+          <small>{view.subtitle}</small>
+        </div>
+      </div>
+      <div className="runtime-actions">
+        <button type="button" onClick={onStart} disabled={!status?.canStart}>
+          Turn On
+        </button>
+        <button type="button" onClick={onStop} disabled={!status?.canStop}>
+          Turn Off
+        </button>
+      </div>
+      {status?.modelLabel || status?.modelId ? (
+        <p className="runtime-detail">Model: {status.modelLabel || status.modelId}</p>
+      ) : null}
+      {status?.gpuGroup ? <p className="runtime-detail">GPU: {status.gpuGroup}</p> : null}
+      {status?.cacheVolumeName ? (
+        <p className="runtime-detail">Cache: persistent volume {status.cacheVolumeName}</p>
+      ) : null}
+      {status?.lightningModelId ? <p className="runtime-detail">Accelerator: SDXL Lightning 4-step</p> : null}
+      {status?.qwenRuntimeMode ? <p className="runtime-detail">Load mode: {status.qwenRuntimeMode}</p> : null}
+      {status?.detail ? <p className="runtime-detail">{status.detail}</p> : null}
+      {status?.lastReady?.modelLoadSeconds ? (
+        <p className="runtime-detail">Last model load: {status.lastReady.modelLoadSeconds.toFixed(1)}s</p>
+      ) : null}
+    </section>
+  );
+}
+
+function RuntimeMiniStatus({
+  onStart,
+  onStop,
+  status,
+}: {
+  onStart: () => void;
+  onStop: () => void;
+  status: RuntimeStatus | null;
+}) {
+  const view = describeRuntimeStatus(status);
+  const canStart = Boolean(status?.canStart);
+  const canStop = Boolean(status?.canStop);
+
+  return (
+    <div className="runtime-mini" aria-label={`Runpod runtime: ${view.title}`}>
+      <span className={`runtime-dot ${view.tone}`} />
+      <span>{view.title}</span>
+      <button type="button" onClick={canStop ? onStop : onStart} disabled={!canStart && !canStop}>
+        {canStop ? "Off" : "On"}
+      </button>
+    </div>
+  );
+}
+
+async function getRuntimeStatus() {
+  return fetchJson<RuntimeStatus>("/api/runtime");
+}
+
+async function startPortalRuntime() {
+  return fetchJson<RuntimeStatus>("/api/runtime/start", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+  });
+}
+
+async function stopPortalRuntime() {
+  return fetchJson<RuntimeStatus>("/api/runtime/stop", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
   });
@@ -826,7 +884,6 @@ async function createWorldJob(input: {
   prompt: string;
   parentWorldId?: string;
   portalId?: string;
-  metadata?: Record<string, unknown>;
 }) {
   const job = await fetchJson<PortalBuilderJob>("/api/worlds", {
     method: "POST",
@@ -875,4 +932,112 @@ function delay(ms: number) {
 
 function jobProgress(status: WorldPacketStatus | undefined) {
   return status === "warming" ? 34 : status === "generating" ? 68 : status === "ready" ? 100 : 12;
+}
+
+function getGenerationBlocker(status: RuntimeStatus | null) {
+  if (!status || status.mode !== "runpod-queue") {
+    return "";
+  }
+
+  if (status.state === "warm") {
+    return "";
+  }
+
+  if (status.state === "off") {
+    return "GPU is off. Turn it on and wait for Warm before generating on the paid path.";
+  }
+
+  if (status.state === "deploying" || status.state === "loading-model") {
+    return "GPU/model is still warming. Wait for Warm - billing active before generating.";
+  }
+
+  if (status.state === "stopping") {
+    return "GPU is stopping. Wait for Off, then turn it on again if you want another paid generation.";
+  }
+
+  if (status.state === "error") {
+    return status.detail || "Runpod runtime is in an error state. Stop/start it before generating.";
+  }
+
+  return "";
+}
+
+function describeRuntimeStatus(status: RuntimeStatus | null) {
+  if (!status) {
+    return {
+      title: "Checking GPU",
+      subtitle: "Loading runtime status",
+      tone: "waiting",
+    };
+  }
+
+  if (status.state === "mock") {
+    return {
+      title: "Mock mode",
+      subtitle: "No Runpod billing",
+      tone: "off",
+    };
+  }
+
+  if (status.state === "off") {
+    return {
+      title: "GPU off",
+      subtitle: "No billing",
+      tone: "off",
+    };
+  }
+
+  if (status.state === "deploying") {
+    return {
+      title: "Deploying GPU",
+      subtitle: "Billing starts as the endpoint comes online",
+      tone: "warming",
+    };
+  }
+
+  if (status.state === "loading-model") {
+    return {
+      title: "Loading model",
+      subtitle: "Billing active",
+      tone: "warming",
+    };
+  }
+
+  if (status.state === "warm") {
+    return {
+      title: "Warm",
+      subtitle: "Billing active",
+      tone: "warm",
+    };
+  }
+
+  if (status.state === "stopping") {
+    return {
+      title: "Stopping GPU",
+      subtitle: "Billing may continue until off",
+      tone: "warming",
+    };
+  }
+
+  return {
+    title: "Runtime error",
+    subtitle: "Check setup",
+    tone: "error",
+  };
+}
+
+function runtimeLoadingLabel(status: RuntimeStatus | null) {
+  if (!status || status.mode !== "runpod-queue") {
+    return "Preparing Portal Builder job";
+  }
+
+  if (status.state === "warm") {
+    return "Sending job to warm GPU";
+  }
+
+  if (status.state === "deploying" || status.state === "loading-model") {
+    return "Waiting for GPU and model";
+  }
+
+  return "Preparing Portal Builder job";
 }

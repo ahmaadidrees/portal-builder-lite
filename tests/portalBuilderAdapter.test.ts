@@ -215,6 +215,10 @@ test("runpod queue adapter submits Flash methods and maps completed world packet
   assert.equal(calls[0]?.body.input.method, "ready");
   assert.equal(calls[1]?.body.input.method, "generate");
   assert.equal(calls[1]?.body.input.input_data.context.parentWorldId, "node-root");
+  assert.equal(calls[1]?.body.input.input_data.width, 1600);
+  assert.equal(calls[1]?.body.input.input_data.height, 800);
+  assert.equal(calls[1]?.body.input.input_data.numInferenceSteps, 4);
+  assert.equal(calls[1]?.body.input.input_data.guidanceScale, 0);
   assert.equal((calls[1]?.init.headers as Record<string, string>).Authorization, "Bearer secret-token");
   assert.doesNotMatch(JSON.stringify(warm), /secret-token/);
 });
@@ -234,6 +238,36 @@ test("env factory selects runpod queue mode when endpoint id and API key exist",
 
   assert.equal(warm.mode, "runpod-queue");
   assert.equal(warm.status, "warming");
+});
+
+test("runpod queue adapter can receive endpoint id and API key after startup", async () => {
+  const calls: Array<{ url: string; init: RequestInit; body: any }> = [];
+  const fetchMock = async (url: string | URL | Request, init?: RequestInit) => {
+    const body = typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
+    calls.push({ url: String(url), init: init ?? {}, body });
+
+    if (String(url).endsWith("/endpoint-late/run") && body?.input?.method === "generate") {
+      return jsonResponse({ id: "late-job-1", status: "IN_QUEUE" });
+    }
+
+    return jsonResponse({ error: "unexpected url" }, 404);
+  };
+
+  const adapter = createPortalBuilderAdapter({
+    mode: "runpod-queue",
+    fetch: fetchMock as typeof fetch,
+  });
+
+  await assert.rejects(() => adapter.generateWorld({ prompt: "a bright portal arcade" }), /endpoint is off/i);
+
+  adapter.setEndpointId("endpoint-late");
+  adapter.setApiKey("secret-token");
+
+  const created = await adapter.generateWorld({ prompt: "a bright portal arcade" });
+
+  assert.equal(created.id, "late-job-1");
+  assert.equal(calls[0]?.body.input.method, "generate");
+  assert.equal((calls[0]?.init.headers as Record<string, string>).Authorization, "Bearer secret-token");
 });
 
 test("flash dev adapter calls local runsync routes and stores completed jobs", async () => {

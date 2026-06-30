@@ -1,25 +1,17 @@
 import type { PanoramaScene } from "./portalWorld";
 
 export const defaultPortalMode = "generate";
-export const maxPortalReferenceImageLength = 700_000;
-
-type PortalQuality = "low" | "medium";
 
 interface PortalPromptInput {
   scene: PanoramaScene;
   destination: string;
   portalPosition: { yaw: number; pitch: number };
-  includesReferenceImage: boolean;
 }
 
 interface PortalRequestInput {
   scene: PanoramaScene;
   destination: string;
   portalPosition: { yaw: number; pitch: number };
-  quality: PortalQuality;
-  accessCode: string;
-  referenceImage?: string;
-  useReference: boolean;
 }
 
 export function buildPortalLabel(destination: string) {
@@ -33,7 +25,6 @@ export function buildPortalLabel(destination: string) {
 
 export function buildPortalPrompt({
   destination,
-  includesReferenceImage,
   portalPosition,
   scene,
 }: PortalPromptInput) {
@@ -52,8 +43,6 @@ Portal placement:
 
 Destination:
 ${destinationBrief}
-
-${includesReferenceImage ? "Use the attached reference image for visual continuity near the portal entrance." : ""}
 
 Requirements:
 - true 2:1 equirectangular 360 panorama
@@ -83,37 +72,16 @@ function capitalizeFirst(value: string) {
   return value ? `${value[0].toLocaleUpperCase()}${value.slice(1)}` : value;
 }
 
-function normalizePortalReferenceImage(referenceImage: string | undefined) {
-  const trimmed = referenceImage?.trim();
-
-  if (!trimmed?.startsWith("data:image/")) {
-    return undefined;
-  }
-
-  return trimmed.length <= maxPortalReferenceImageLength ? trimmed : undefined;
-}
-
 export function buildPortalRequest({
-  accessCode,
   destination,
   portalPosition,
-  quality,
-  referenceImage,
   scene,
-  useReference,
 }: PortalRequestInput) {
-  const normalizedReferenceImage = normalizePortalReferenceImage(referenceImage);
-  const shouldUseReference = useReference && Boolean(normalizedReferenceImage);
-
   return {
-    accessCode,
     prompt: buildPortalPrompt({
       destination,
-      includesReferenceImage: shouldUseReference,
       portalPosition,
       scene,
     }),
-    quality,
-    referenceImage: shouldUseReference ? normalizedReferenceImage : undefined,
   };
 }

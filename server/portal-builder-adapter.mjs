@@ -33,10 +33,10 @@ export function createPortalBuilderAdapterFromEnv(env = process.env, options = {
       jobTemplate: env.RUNPOD_FLASH_JOB_PATH_TEMPLATE || defaultRunpodPaths.jobTemplate,
     },
     runpodQueueDefaults: {
-      width: readPositiveNumber(env.PORTAL_FLASH_WIDTH, 1024),
-      height: readPositiveNumber(env.PORTAL_FLASH_HEIGHT, 512),
-      numInferenceSteps: readPositiveNumber(env.PORTAL_FLASH_STEPS, 25),
-      guidanceScale: readPositiveNumber(env.PORTAL_FLASH_GUIDANCE_SCALE, 7),
+      width: readPositiveNumber(env.PORTAL_FLASH_WIDTH, 1600),
+      height: readPositiveNumber(env.PORTAL_FLASH_HEIGHT, 800),
+      numInferenceSteps: readPositiveNumber(env.PORTAL_FLASH_STEPS, 4),
+      guidanceScale: readNonNegativeNumber(env.PORTAL_FLASH_GUIDANCE_SCALE, 0),
     },
     mockTimings: {
       warmMs: readPositiveNumber(env.PORTAL_MOCK_WARM_MS, defaultMockTimings.warmMs),
@@ -279,33 +279,39 @@ function createRunpodAdapter(options) {
 }
 
 function createRunpodQueueAdapter(options) {
-  const endpointId = asString(options.runpodEndpointId, "").trim();
-  const apiKey = options.runpodApiKey || "";
+  let endpointId = asString(options.runpodEndpointId, "").trim();
+  let apiKey = options.runpodApiKey || "";
   const apiBaseUrl = trimTrailingSlash(options.runpodApiBaseUrl || "https://api.runpod.ai/v2");
   const fetchImpl = options.fetch || globalThis.fetch;
   const generationDefaults = {
-    width: 1024,
-    height: 512,
-    numInferenceSteps: 25,
-    guidanceScale: 7,
+    width: 1600,
+    height: 800,
+    numInferenceSteps: 4,
+    guidanceScale: 0,
     ...(options.runpodQueueDefaults || {}),
   };
   const inputsByJobId = new Map();
-
-  if (!endpointId) {
-    throw new Error("RUNPOD_FLASH_ENDPOINT_ID or RUNPOD_ENDPOINT_ID is required for runpod-queue mode.");
-  }
-
-  if (!apiKey) {
-    throw new Error("RUNPOD_FLASH_API_KEY or RUNPOD_API_KEY is required for runpod-queue mode.");
-  }
 
   if (typeof fetchImpl !== "function") {
     throw new Error("A fetch implementation is required for runpod-queue mode.");
   }
 
   return {
+    getEndpointId() {
+      return endpointId;
+    },
+
+    setEndpointId(nextEndpointId) {
+      endpointId = asString(nextEndpointId, "").trim();
+    },
+
+    setApiKey(nextApiKey) {
+      apiKey = asString(nextApiKey, "").trim();
+    },
+
     async warm() {
+      assertRunpodQueueEndpoint(endpointId);
+      assertRunpodQueueApiKey(apiKey);
       const payload = await runpodQueueRun(fetchImpl, apiBaseUrl, endpointId, apiKey, { method: "ready" });
       const status = normalizeJobStatus(payload.status);
 
@@ -320,6 +326,8 @@ function createRunpodQueueAdapter(options) {
     },
 
     async generateWorld(input) {
+      assertRunpodQueueEndpoint(endpointId);
+      assertRunpodQueueApiKey(apiKey);
       const normalizedInput = normalizeGenerateInput(input);
       const request = buildRunpodQueueGenerateInput(normalizedInput, generationDefaults);
       const payload = await runpodQueueRun(fetchImpl, apiBaseUrl, endpointId, apiKey, {
@@ -346,6 +354,8 @@ function createRunpodQueueAdapter(options) {
     },
 
     async getJob(id) {
+      assertRunpodQueueEndpoint(endpointId);
+      assertRunpodQueueApiKey(apiKey);
       const payload = await requestJson(fetchImpl, buildUrl(apiBaseUrl, `/${encodeURIComponent(endpointId)}/status/${encodeURIComponent(id)}`), {
         method: "GET",
         apiKey,
@@ -386,14 +396,26 @@ function createRunpodQueueAdapter(options) {
   };
 }
 
+function assertRunpodQueueEndpoint(endpointId) {
+  if (!endpointId) {
+    throw new Error("Runpod GPU endpoint is off. Turn it on before generating on the paid path.");
+  }
+}
+
+function assertRunpodQueueApiKey(apiKey) {
+  if (!apiKey) {
+    throw new Error("Runpod API key is not loaded. Start the GPU from the runtime controls or export RUNPOD_API_KEY.");
+  }
+}
+
 function createFlashDevAdapter(options) {
   const baseUrl = trimTrailingSlash(options.flashDevBaseUrl || "");
   const fetchImpl = options.fetch || globalThis.fetch;
   const generationDefaults = {
-    width: 1024,
-    height: 512,
-    numInferenceSteps: 25,
-    guidanceScale: 7,
+    width: 1600,
+    height: 800,
+    numInferenceSteps: 4,
+    guidanceScale: 0,
     ...(options.runpodQueueDefaults || {}),
   };
   const jobs = new Map();
@@ -593,7 +615,6 @@ function normalizeGenerateInput(input) {
     prompt: asString(input?.prompt, "").trim(),
     parentWorldId: asOptionalString(input?.parentWorldId),
     portalId: asOptionalString(input?.portalId),
-    metadata: input?.metadata && typeof input.metadata === "object" ? input.metadata : undefined,
   };
 }
 
@@ -602,7 +623,6 @@ function parseGenerateInput(body) {
     prompt: body?.prompt,
     parentWorldId: body?.parentWorldId || body?.sourceWorldId,
     portalId: body?.portalId,
-    metadata: body?.metadata,
   });
 }
 
@@ -722,6 +742,11 @@ function buildMockPanorama(prompt) {
 function readPositiveNumber(value, fallback) {
   const number = Number(value);
   return Number.isFinite(number) && number > 0 ? number : fallback;
+}
+
+function readNonNegativeNumber(value, fallback) {
+  const number = Number(value);
+  return Number.isFinite(number) && number >= 0 ? number : fallback;
 }
 
 function roundSeconds(ms) {

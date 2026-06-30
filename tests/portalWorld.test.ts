@@ -15,7 +15,7 @@ test("placing a portal makes it visible as pending without leaving the current p
   const world = createInitialPortalWorld({
     description: "A moonlit harbor city in ancient Alexandria",
     image: "data:image/mock",
-    mode: "demo",
+    mode: "runpod",
     prompt: "harbor pano",
     size: "2048x1024",
     subtitle: "Harbor",
@@ -37,6 +37,153 @@ test("placing a portal makes it visible as pending without leaving the current p
   assert.equal(updated.nodes.length, 1);
 });
 
+test("placing a portal does not reuse a deleted portal id", () => {
+  const world = createInitialPortalWorld({
+    description: "A moonlit harbor city in ancient Alexandria",
+    image: "data:image/mock",
+    mode: "runpod",
+    prompt: "harbor pano",
+    size: "2048x1024",
+    subtitle: "Harbor",
+    title: "Moonlit Harbor",
+  });
+  const withFirst = placePendingPortal(world, {
+    label: "Lantern Alley",
+    prompt: "a narrow lantern-lit alley beyond the harbor",
+    sourceNodeId: world.currentNodeId,
+    yaw: 42,
+    pitch: -8,
+  });
+  const afterDelete = deletePortal(withFirst, "portal-1");
+
+  const withSecond = placePendingPortal(afterDelete, {
+    label: "Clocktower",
+    prompt: "a quiet clocktower balcony",
+    sourceNodeId: world.currentNodeId,
+    yaw: -22,
+    pitch: 4,
+  });
+
+  assert.equal(withSecond.portals[0]?.id, "portal-2");
+});
+
+test("stale ready completions for deleted portals do not create orphan panoramas", () => {
+  const world = createInitialPortalWorld({
+    description: "A moonlit harbor city in ancient Alexandria",
+    image: "data:image/mock",
+    mode: "runpod",
+    prompt: "harbor pano",
+    size: "2048x1024",
+    subtitle: "Harbor",
+    title: "Moonlit Harbor",
+  });
+  const withFirst = placePendingPortal(world, {
+    label: "Lantern Alley",
+    prompt: "a narrow lantern-lit alley beyond the harbor",
+    sourceNodeId: world.currentNodeId,
+    yaw: 42,
+    pitch: -8,
+  });
+  const afterDelete = deletePortal(withFirst, "portal-1");
+
+  const afterStaleCompletion = markPortalReady(afterDelete, {
+    portalId: "portal-1",
+    scene: {
+      description: "This should not be added because the portal was deleted.",
+      image: "data:image/generated",
+      mode: "runpod",
+      prompt: "stale pano",
+      size: "2048x1024",
+      subtitle: "Stale",
+      title: "Stale Portal",
+    },
+  });
+
+  assert.equal(afterStaleCompletion.nodes.length, 1);
+  assert.equal(afterStaleCompletion.portals.length, 0);
+});
+
+test("marking a portal ready does not reuse a deleted panorama node id", () => {
+  const root = createInitialPortalWorld({
+    description: "A moonlit harbor city in ancient Alexandria",
+    image: "data:image/mock",
+    mode: "runpod",
+    prompt: "harbor pano",
+    size: "2048x1024",
+    subtitle: "Harbor",
+    title: "Moonlit Harbor",
+  });
+  const withFirstReady = markPortalReady(
+    placePendingPortal(root, {
+      label: "Lantern Alley",
+      prompt: "a narrow lantern-lit alley beyond the harbor",
+      sourceNodeId: "node-root",
+      yaw: 42,
+      pitch: -8,
+    }),
+    {
+      portalId: "portal-1",
+      scene: {
+        description: "The alley continues the same moonlit harbor world.",
+        image: "data:image/generated",
+        mode: "runpod",
+        prompt: "alley pano",
+        size: "2048x1024",
+        subtitle: "Alley",
+        title: "Lantern Alley",
+      },
+    },
+  );
+  const withSecondReady = markPortalReady(
+    placePendingPortal(withFirstReady, {
+      label: "Clocktower",
+      prompt: "a quiet clocktower balcony",
+      sourceNodeId: "node-root",
+      yaw: -22,
+      pitch: 4,
+    }),
+    {
+      portalId: "portal-2",
+      scene: {
+        description: "A clocktower balcony above the harbor.",
+        image: "data:image/generated-clock",
+        mode: "runpod",
+        prompt: "clocktower pano",
+        size: "2048x1024",
+        subtitle: "Clocktower",
+        title: "Clocktower",
+      },
+    },
+  );
+  const afterDelete = deleteNode(withSecondReady, "node-2");
+  const withThirdPending = placePendingPortal(afterDelete, {
+    label: "Garden",
+    prompt: "a glass-roofed garden",
+    sourceNodeId: "node-root",
+    yaw: 94,
+    pitch: 0,
+  });
+
+  const withThirdReady = markPortalReady(withThirdPending, {
+    portalId: "portal-3",
+    scene: {
+      description: "A glass-roofed garden.",
+      image: "data:image/generated-garden",
+      mode: "runpod",
+      prompt: "garden pano",
+      size: "2048x1024",
+      subtitle: "Garden",
+      title: "Garden",
+    },
+  });
+
+  assert.equal(withThirdReady.nodes.at(-1)?.id, "node-4");
+  assert.deepEqual(
+    withThirdReady.nodes.map((node) => node.id),
+    ["node-root", "node-3", "node-4"],
+  );
+});
+
 test("deleting a portal removes only that connection", () => {
   const world = linkExistingNode(
     markPortalReady(
@@ -44,7 +191,7 @@ test("deleting a portal removes only that connection", () => {
         createInitialPortalWorld({
           description: "A moonlit harbor city in ancient Alexandria",
           image: "data:image/mock",
-          mode: "demo",
+          mode: "runpod",
           prompt: "harbor pano",
           size: "2048x1024",
           subtitle: "Harbor",
@@ -63,7 +210,7 @@ test("deleting a portal removes only that connection", () => {
         scene: {
           description: "The alley continues the same moonlit harbor world.",
           image: "data:image/generated",
-          mode: "demo",
+          mode: "runpod",
           prompt: "alley pano",
           size: "2048x1024",
           subtitle: "Alley",
@@ -93,7 +240,7 @@ test("deleting a panorama removes connected portals and falls back when current 
       createInitialPortalWorld({
         description: "A moonlit harbor city in ancient Alexandria",
         image: "data:image/mock",
-        mode: "demo",
+        mode: "runpod",
         prompt: "harbor pano",
         size: "2048x1024",
         subtitle: "Harbor",
@@ -112,7 +259,7 @@ test("deleting a panorama removes connected portals and falls back when current 
       scene: {
         description: "The alley continues the same moonlit harbor world.",
         image: "data:image/generated",
-        mode: "demo",
+        mode: "runpod",
         prompt: "alley pano",
         size: "2048x1024",
         subtitle: "Alley",
@@ -134,7 +281,7 @@ test("marking a portal ready creates a linked panorama node", () => {
     createInitialPortalWorld({
       description: "A moonlit harbor city in ancient Alexandria",
       image: "data:image/mock",
-      mode: "demo",
+      mode: "runpod",
       prompt: "harbor pano",
       size: "2048x1024",
       subtitle: "Harbor",
@@ -154,7 +301,7 @@ test("marking a portal ready creates a linked panorama node", () => {
     scene: {
       description: "The alley continues the same moonlit harbor world.",
       image: "data:image/generated",
-      mode: "demo",
+      mode: "runpod",
       prompt: "alley pano",
       size: "2048x1024",
       subtitle: "Alley",
@@ -173,7 +320,7 @@ test("marking a generated portal ready does not guess a return portal location",
     createInitialPortalWorld({
       description: "A moonlit harbor city in ancient Alexandria",
       image: "data:image/mock",
-      mode: "demo",
+      mode: "runpod",
       prompt: "harbor pano",
       size: "2048x1024",
       subtitle: "Harbor",
@@ -193,7 +340,7 @@ test("marking a generated portal ready does not guess a return portal location",
     scene: {
       description: "The alley continues the same moonlit harbor world.",
       image: "data:image/generated",
-      mode: "demo",
+      mode: "runpod",
       prompt: "alley pano",
       size: "2048x1024",
       subtitle: "Alley",
@@ -211,7 +358,7 @@ test("adding a return portal creates a ready backdoor from the child to the pare
     createInitialPortalWorld({
       description: "A moonlit harbor city in ancient Alexandria",
       image: "data:image/mock",
-      mode: "demo",
+      mode: "runpod",
       prompt: "harbor pano",
       size: "2048x1024",
       subtitle: "Harbor",
@@ -230,7 +377,7 @@ test("adding a return portal creates a ready backdoor from the child to the pare
     scene: {
       description: "The alley continues the same moonlit harbor world.",
       image: "data:image/generated",
-      mode: "demo",
+      mode: "runpod",
       prompt: "alley pano",
       size: "2048x1024",
       subtitle: "Alley",
@@ -255,7 +402,7 @@ test("adding a return portal is idempotent for the same child and parent", () =>
   const world = createInitialPortalWorld({
     description: "A moonlit harbor city in ancient Alexandria",
     image: "data:image/mock",
-    mode: "demo",
+    mode: "runpod",
     prompt: "harbor pano",
     size: "2048x1024",
     subtitle: "Harbor",
@@ -271,7 +418,7 @@ test("adding a return portal is idempotent for the same child and parent", () =>
           description: "A lantern alley.",
           id: "node-2",
           image: "data:image/generated",
-          mode: "demo",
+          mode: "runpod",
           prompt: "alley pano",
           size: "2048x1024",
           subtitle: "Alley",
@@ -297,7 +444,7 @@ test("linking an existing node creates a ready portal without adding a panorama"
     createInitialPortalWorld({
       description: "A moonlit harbor city in ancient Alexandria",
       image: "data:image/mock",
-      mode: "demo",
+      mode: "runpod",
       prompt: "harbor pano",
       size: "2048x1024",
       subtitle: "Harbor",
@@ -316,7 +463,7 @@ test("linking an existing node creates a ready portal without adding a panorama"
     scene: {
       description: "The alley continues the same moonlit harbor world.",
       image: "data:image/generated",
-      mode: "demo",
+      mode: "runpod",
       prompt: "alley pano",
       size: "2048x1024",
       subtitle: "Alley",

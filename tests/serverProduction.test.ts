@@ -26,8 +26,14 @@ test("production server starts and serves API health", async () => {
 
   try {
     const response = await waitForHealth(port, server, () => output);
+    const legacyPanoramaResponse = await fetch(`http://127.0.0.1:${port}/api/panorama`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ prompt: "legacy route" }),
+    });
 
     assert.deepEqual(response, { ok: true });
+    assert.equal(legacyPanoramaResponse.status, 404);
   } finally {
     if (server.exitCode === null && !server.killed) {
       server.kill();

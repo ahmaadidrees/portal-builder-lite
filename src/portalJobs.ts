@@ -30,7 +30,6 @@ export interface PortalBuilderJob {
     prompt?: string;
     parentWorldId?: string;
     portalId?: string;
-    metadata?: Record<string, unknown>;
   };
   world?: WorldPacket;
   metrics?: WorldPacket["metrics"];
@@ -41,7 +40,7 @@ export function worldPacketToScene(packet: WorldPacket): PanoramaScene {
   return {
     description: packet.description ?? `Generated world for ${packet.prompt || packet.id}.`,
     image: packet.panoramaUrl,
-    mode: "demo",
+    mode: "runpod",
     prompt: packet.prompt,
     size: "2048x1024",
     subtitle: packet.subtitle ?? statusLabel(packet.status),
