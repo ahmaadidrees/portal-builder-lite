@@ -12,18 +12,31 @@ const defaultRunpodPaths = {
 export function createPortalBuilderAdapterFromEnv(env = process.env, options = {}) {
   const requestedMode = normalizeMode(env.PORTAL_BUILDER_MODE || env.PORTAL_BUILDER_ADAPTER_MODE);
   const runpodBaseUrl = env.RUNPOD_FLASH_BASE_URL || env.RUNPOD_FLASH_ENDPOINT_URL || "";
+  const runpodEndpointId = env.RUNPOD_FLASH_ENDPOINT_ID || env.RUNPOD_ENDPOINT_ID || "";
+  const flashDevBaseUrl = env.PORTAL_FLASH_DEV_BASE_URL || env.FLASH_DEV_BASE_URL || "";
   const runpodApiKey = env.RUNPOD_FLASH_API_KEY || env.RUNPOD_API_KEY || "";
-  const mode = requestedMode || (runpodBaseUrl && runpodApiKey ? "runpod" : "mock");
+  const mode =
+    requestedMode ||
+    (flashDevBaseUrl ? "flash-dev" : runpodEndpointId && runpodApiKey ? "runpod-queue" : runpodBaseUrl && runpodApiKey ? "runpod" : "mock");
 
   return createPortalBuilderAdapter({
     ...options,
     mode,
     runpodBaseUrl,
+    runpodEndpointId,
+    flashDevBaseUrl,
     runpodApiKey,
+    runpodApiBaseUrl: env.RUNPOD_API_BASE_URL || "https://api.runpod.ai/v2",
     runpodPaths: {
       warm: env.RUNPOD_FLASH_WARM_PATH || defaultRunpodPaths.warm,
       generate: env.RUNPOD_FLASH_GENERATE_PATH || defaultRunpodPaths.generate,
       jobTemplate: env.RUNPOD_FLASH_JOB_PATH_TEMPLATE || defaultRunpodPaths.jobTemplate,
+    },
+    runpodQueueDefaults: {
+      width: readPositiveNumber(env.PORTAL_FLASH_WIDTH, 1024),
+      height: readPositiveNumber(env.PORTAL_FLASH_HEIGHT, 512),
+      numInferenceSteps: readPositiveNumber(env.PORTAL_FLASH_STEPS, 25),
+      guidanceScale: readPositiveNumber(env.PORTAL_FLASH_GUIDANCE_SCALE, 7),
     },
     mockTimings: {
       warmMs: readPositiveNumber(env.PORTAL_MOCK_WARM_MS, defaultMockTimings.warmMs),
@@ -37,6 +50,14 @@ export function createPortalBuilderAdapter(options = {}) {
 
   if (mode === "runpod") {
     return createRunpodAdapter(options);
+  }
+
+  if (mode === "runpod-queue") {
+    return createRunpodQueueAdapter(options);
+  }
+
+  if (mode === "flash-dev") {
+    return createFlashDevAdapter(options);
   }
 
   return createMockAdapter(options);
@@ -257,6 +278,227 @@ function createRunpodAdapter(options) {
   };
 }
 
+function createRunpodQueueAdapter(options) {
+  const endpointId = asString(options.runpodEndpointId, "").trim();
+  const apiKey = options.runpodApiKey || "";
+  const apiBaseUrl = trimTrailingSlash(options.runpodApiBaseUrl || "https://api.runpod.ai/v2");
+  const fetchImpl = options.fetch || globalThis.fetch;
+  const generationDefaults = {
+    width: 1024,
+    height: 512,
+    numInferenceSteps: 25,
+    guidanceScale: 7,
+    ...(options.runpodQueueDefaults || {}),
+  };
+  const inputsByJobId = new Map();
+
+  if (!endpointId) {
+    throw new Error("RUNPOD_FLASH_ENDPOINT_ID or RUNPOD_ENDPOINT_ID is required for runpod-queue mode.");
+  }
+
+  if (!apiKey) {
+    throw new Error("RUNPOD_FLASH_API_KEY or RUNPOD_API_KEY is required for runpod-queue mode.");
+  }
+
+  if (typeof fetchImpl !== "function") {
+    throw new Error("A fetch implementation is required for runpod-queue mode.");
+  }
+
+  return {
+    async warm() {
+      const payload = await runpodQueueRun(fetchImpl, apiBaseUrl, endpointId, apiKey, { method: "ready" });
+      const status = normalizeJobStatus(payload.status);
+
+      return {
+        mode: "runpod-queue",
+        id: asString(payload.id, ""),
+        status: status === "queued" ? "warming" : status,
+        metrics: cleanObject({
+          queuedAt: asString(payload.createdAt || payload.queuedAt, ""),
+        }),
+      };
+    },
+
+    async generateWorld(input) {
+      const normalizedInput = normalizeGenerateInput(input);
+      const request = buildRunpodQueueGenerateInput(normalizedInput, generationDefaults);
+      const payload = await runpodQueueRun(fetchImpl, apiBaseUrl, endpointId, apiKey, {
+        method: "generate",
+        input_data: request,
+      });
+      const id = asString(payload.id, "");
+
+      if (!id) {
+        throw new Error("Runpod queue generate response did not include a job id.");
+      }
+
+      inputsByJobId.set(id, normalizedInput);
+
+      return {
+        id,
+        status: normalizeJobStatus(payload.status),
+        input: normalizedInput,
+        world: buildQueuedWorldPacket(`world-${id}`, normalizedInput.prompt, Date.now()),
+        metrics: cleanObject({
+          queuedAt: asString(payload.createdAt || payload.queuedAt, ""),
+        }),
+      };
+    },
+
+    async getJob(id) {
+      const payload = await requestJson(fetchImpl, buildUrl(apiBaseUrl, `/${encodeURIComponent(endpointId)}/status/${encodeURIComponent(id)}`), {
+        method: "GET",
+        apiKey,
+      });
+      const status = normalizeJobStatus(payload.status);
+      const output = payload.output && typeof payload.output === "object" ? payload.output : {};
+      const world = normalizeWorldPacket(output.worldPacket || output.world, status, id);
+      const error = asString(payload.error || output.error, "");
+
+      if (status === "ready" && !world.panoramaUrl) {
+        return {
+          id,
+          status: "failed",
+          input: inputsByJobId.get(id) || {},
+          world,
+          error: "Runpod job completed without a browser-loadable panoramaUrl.",
+          metrics: {},
+        };
+      }
+
+      return {
+        id,
+        status,
+        input: inputsByJobId.get(id) || payload.input || {},
+        world,
+        error: status === "failed" ? error || "Runpod queue job failed." : undefined,
+        metrics: cleanObject({
+          queuedAt: asString(payload.createdAt || world?.metrics?.queuedAt, ""),
+          startedAt: asString(payload.startedAt || world?.metrics?.startedAt, ""),
+          completedAt: asString(payload.completedAt || world?.metrics?.completedAt, ""),
+          coldStartSeconds: asNumber(world?.metrics?.coldStartSeconds),
+          modelLoadSeconds: asNumber(world?.metrics?.modelLoadSeconds),
+          generationSeconds: asNumber(world?.metrics?.generationSeconds),
+          workerId: asString(world?.metrics?.workerId, ""),
+        }),
+      };
+    },
+  };
+}
+
+function createFlashDevAdapter(options) {
+  const baseUrl = trimTrailingSlash(options.flashDevBaseUrl || "");
+  const fetchImpl = options.fetch || globalThis.fetch;
+  const generationDefaults = {
+    width: 1024,
+    height: 512,
+    numInferenceSteps: 25,
+    guidanceScale: 7,
+    ...(options.runpodQueueDefaults || {}),
+  };
+  const jobs = new Map();
+
+  if (!baseUrl) {
+    throw new Error("PORTAL_FLASH_DEV_BASE_URL or FLASH_DEV_BASE_URL is required for flash-dev mode.");
+  }
+
+  if (typeof fetchImpl !== "function") {
+    throw new Error("A fetch implementation is required for flash-dev mode.");
+  }
+
+  return {
+    async warm() {
+      const payload = await requestJson(fetchImpl, buildUrl(baseUrl, "/portal_flash_worker/worker/ready/runsync"), {
+        method: "POST",
+        body: {},
+      });
+      const output = normalizeFlashDevOutput(payload);
+
+      return {
+        mode: "flash-dev",
+        status: output.status === "ready" ? "ready" : normalizeJobStatus(output.status),
+        metrics: cleanObject({
+          startedAt: asString(output.timings?.startedAt, ""),
+          completedAt: asString(output.timings?.completedAt, ""),
+          modelLoadSeconds: asNumber(output.timings?.modelLoadSeconds),
+          workerId: asString(output.workerId, ""),
+        }),
+      };
+    },
+
+    async generateWorld(input) {
+      const normalizedInput = normalizeGenerateInput(input);
+      const request = buildRunpodQueueGenerateInput(normalizedInput, generationDefaults);
+      const payload = await requestJson(fetchImpl, buildUrl(baseUrl, "/portal_flash_worker/worker/generate/runsync"), {
+        method: "POST",
+        body: { input_data: request },
+      });
+      const output = normalizeFlashDevOutput(payload);
+      const world = normalizeWorldPacket(output.worldPacket || output.world, "ready", output.worldPacket?.id || `flash-dev-${jobs.size + 1}`);
+      const job = {
+        id: asString(world.id, `flash-dev-${jobs.size + 1}`),
+        status: world.panoramaUrl ? "ready" : "failed",
+        input: normalizedInput,
+        world,
+        error: world.panoramaUrl ? undefined : asString(output.error, "Flash dev generation did not return a panoramaUrl."),
+        metrics: world.metrics || {},
+      };
+
+      jobs.set(job.id, job);
+
+      return job;
+    },
+
+    async getJob(id) {
+      return (
+        jobs.get(id) || {
+          id,
+          status: "failed",
+          error: "Job not found.",
+          metrics: {},
+        }
+      );
+    },
+  };
+}
+
+function normalizeFlashDevOutput(payload) {
+  if (payload?.output && typeof payload.output === "object") {
+    return payload.output;
+  }
+
+  if (payload?.result && typeof payload.result === "object") {
+    return payload.result;
+  }
+
+  return payload && typeof payload === "object" ? payload : {};
+}
+
+function buildRunpodQueueGenerateInput(input, defaults) {
+  return cleanObject({
+    prompt: input.prompt,
+    context: cleanObject({
+      parentWorldId: input.parentWorldId,
+      portalId: input.portalId,
+    }),
+    jobId: input.portalId || input.parentWorldId ? `${input.parentWorldId || "root"}:${input.portalId || "world"}` : undefined,
+    parentWorldId: input.parentWorldId,
+    portalId: input.portalId,
+    width: defaults.width,
+    height: defaults.height,
+    numInferenceSteps: defaults.numInferenceSteps,
+    guidanceScale: defaults.guidanceScale,
+  });
+}
+
+async function runpodQueueRun(fetchImpl, apiBaseUrl, endpointId, apiKey, input) {
+  return requestJson(fetchImpl, buildUrl(apiBaseUrl, `/${encodeURIComponent(endpointId)}/run`), {
+    method: "POST",
+    apiKey,
+    body: { input },
+  });
+}
+
 function buildJobResponse(job, status, nowMs, timings) {
   const metrics = buildMockMetrics(job, status, nowMs, timings);
   const world =
@@ -368,10 +610,13 @@ async function requestJson(fetchImpl, url, { method, apiKey, body }) {
   const init = {
     method,
     headers: {
-      Authorization: `Bearer ${apiKey}`,
       "Content-Type": "application/json",
     },
   };
+
+  if (apiKey) {
+    init.headers.Authorization = `Bearer ${apiKey}`;
+  }
 
   if (body !== undefined && method !== "GET") {
     init.body = JSON.stringify(body);
@@ -411,7 +656,7 @@ function normalizeJobStatus(status) {
 
 function normalizeMode(mode) {
   const normalized = asString(mode, "").trim().toLowerCase();
-  return normalized === "runpod" || normalized === "mock" ? normalized : "";
+  return normalized === "runpod" || normalized === "runpod-queue" || normalized === "flash-dev" || normalized === "mock" ? normalized : "";
 }
 
 function buildUrl(baseUrl, routePath) {
