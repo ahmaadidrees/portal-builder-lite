@@ -109,6 +109,16 @@ export function markPortalReady(
   };
 }
 
+export function completeGeneratedPortal(
+  world: PortalWorld,
+  input: {
+    portalId: string;
+    scene: PanoramaScene;
+  },
+): PortalWorld {
+  return markPortalReady(world, input);
+}
+
 export function linkExistingNode(
   world: PortalWorld,
   input: {

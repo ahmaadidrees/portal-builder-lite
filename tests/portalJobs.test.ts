@@ -23,3 +23,22 @@ test("worldPacketToScene converts a ready WorldPacket into a panorama scene", ()
   assert.match(scene.title, /Cedar Observatory/i);
   assert.match(scene.description, /cedar observatory above the clouds/i);
 });
+
+test("worldPacketToScene can preserve user-facing portal destination metadata", () => {
+  const packet: WorldPacket = {
+    id: "world-portal-1",
+    prompt: "Create the next connected destination in this explorable classroom-safe 360 world.",
+    panoramaUrl: "data:image/svg+xml,world",
+    status: "ready",
+  };
+
+  const scene = worldPacketToScene(packet, {
+    description: "inside the Krusty Krab kitchen",
+    prompt: "inside the Krusty Krab kitchen",
+    title: "Krusty Krab kitchen",
+  });
+
+  assert.equal(scene.title, "Krusty Krab kitchen");
+  assert.equal(scene.description, "inside the Krusty Krab kitchen");
+  assert.equal(scene.prompt, "inside the Krusty Krab kitchen");
+});

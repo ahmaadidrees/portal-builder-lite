@@ -6,7 +6,7 @@ import {
   defaultPortalMode,
 } from "./portalGeneration";
 import {
-  addReturnPortal,
+  completeGeneratedPortal,
   createInitialPortalWorld,
   deleteNode,
   deletePortal,
@@ -14,7 +14,6 @@ import {
   getPortalsForNode,
   linkExistingNode,
   markPortalFailed,
-  markPortalReady,
   moveToNode,
   placePendingPortal,
   type Portal,
@@ -163,7 +162,15 @@ export default function App() {
         throw new Error(readyJob.error || "Generated world did not include a panorama.");
       }
 
-      setWorld(createInitialPortalWorld(worldPacketToScene(readyJob.world)));
+      setWorld(
+        createInitialPortalWorld(
+          worldPacketToScene(readyJob.world, {
+            description: worldPrompt,
+            prompt: worldPrompt,
+            title: buildPortalLabel(worldPrompt),
+          }),
+        ),
+      );
       setJobsByPortalId({});
       setPortalDraft(null);
       setPortalPrompt("");
@@ -266,18 +273,14 @@ export default function App() {
           return currentWorld;
         }
 
-        const readyWorld = markPortalReady(currentWorld, {
+        return completeGeneratedPortal(currentWorld, {
           portalId: portal.id,
-          scene: worldPacketToScene(readyWorldPacket),
+          scene: worldPacketToScene(readyWorldPacket, {
+            description: destination,
+            prompt: destination,
+            title: label,
+          }),
         });
-        const readyPortal = readyWorld.portals.find((candidate) => candidate.id === portal.id);
-
-        return readyPortal?.targetNodeId
-          ? addReturnPortal(readyWorld, {
-              childNodeId: readyPortal.targetNodeId,
-              parentNodeId: sourceNodeId,
-            })
-          : readyWorld;
       });
       setReadyNotice(`Portal ready: ${label}`);
     } catch (caughtError) {
@@ -353,6 +356,9 @@ export default function App() {
       setReturnTarget(null);
       setIsAddingPortal(false);
       setIsInspectorOpen(true);
+      setPortalMode(defaultPortalMode);
+      setPortalPrompt("");
+      setSelectedTargetNodeId("");
       setReadyNotice(`Return route added: ${returnTarget.title}`);
       return;
     }

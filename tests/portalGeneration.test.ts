@@ -38,7 +38,41 @@ test("buildPortalPrompt keeps portal context without resending the full existing
   assert.doesNotMatch(prompt, /reference image/i);
   assert.match(prompt, /true 2:1 equirectangular 360 panorama/i);
   assert.doesNotMatch(prompt, /very long generated source prompt/);
-  assert.ok(prompt.length < 900);
+  assert.ok(prompt.length <= 420);
+});
+
+test("buildPortalPrompt keeps chained portal destinations before worker truncation", () => {
+  const firstPrompt = buildPortalPrompt({
+    destination: "inside the Krusty Krab kitchen with sizzling patties and nautical clutter",
+    portalPosition: { yaw: 33, pitch: -4 },
+    scene: {
+      description: "Generated world for outside the Krusty Krab.",
+      image: "data:image/mock",
+      mode: "runpod",
+      prompt: "outside the Krusty Krab",
+      size: "2048x1024",
+      subtitle: "Ready",
+      title: "Outside The Krusty Krab",
+    },
+  });
+  const secondPrompt = buildPortalPrompt({
+    destination: "a jellyfish field behind the restaurant glowing at sunset",
+    portalPosition: { yaw: -72, pitch: 2 },
+    scene: {
+      description: `Generated world for ${firstPrompt}.`,
+      image: "data:image/mock",
+      mode: "runpod",
+      prompt: firstPrompt,
+      size: "2048x1024",
+      subtitle: "Ready",
+      title: "Create The Next Connected",
+    },
+  });
+
+  assert.ok(secondPrompt.length <= 420);
+  assert.match(secondPrompt.slice(0, 420), /jellyfish field/i);
+  assert.doesNotMatch(secondPrompt, /inside the Krusty Krab kitchen/i);
+  assert.doesNotMatch(secondPrompt, /Create the next connected destination/i);
 });
 
 test("buildPortalRequest returns a text-only Runpod generation request", () => {

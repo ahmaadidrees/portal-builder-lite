@@ -36,15 +36,23 @@ export interface PortalBuilderJob {
   error?: string;
 }
 
-export function worldPacketToScene(packet: WorldPacket): PanoramaScene {
+interface SceneOverrides {
+  title?: string;
+  description?: string;
+  prompt?: string;
+}
+
+export function worldPacketToScene(packet: WorldPacket, overrides: SceneOverrides = {}): PanoramaScene {
+  const prompt = overrides.prompt ?? packet.prompt;
+
   return {
-    description: packet.description ?? `Generated world for ${packet.prompt || packet.id}.`,
+    description: overrides.description ?? packet.description ?? `Generated world for ${prompt || packet.id}.`,
     image: packet.panoramaUrl,
     mode: "runpod",
-    prompt: packet.prompt,
+    prompt,
     size: "2048x1024",
     subtitle: packet.subtitle ?? statusLabel(packet.status),
-    title: packet.title ?? titleFromPrompt(packet.prompt),
+    title: overrides.title ?? packet.title ?? titleFromPrompt(prompt),
   };
 }
 

@@ -194,6 +194,7 @@ test("runpod queue adapter submits Flash methods and maps completed world packet
     runpodEndpointId: "endpoint-123",
     runpodApiKey: "secret-token",
     fetch: fetchMock as typeof fetch,
+    random: () => 0.25,
   });
 
   const warm = await adapter.warm();
@@ -219,6 +220,7 @@ test("runpod queue adapter submits Flash methods and maps completed world packet
   assert.equal(calls[1]?.body.input.input_data.height, 800);
   assert.equal(calls[1]?.body.input.input_data.numInferenceSteps, 4);
   assert.equal(calls[1]?.body.input.input_data.guidanceScale, 0);
+  assert.equal(calls[1]?.body.input.input_data.seed, 536870911);
   assert.equal((calls[1]?.init.headers as Record<string, string>).Authorization, "Bearer secret-token");
   assert.doesNotMatch(JSON.stringify(warm), /secret-token/);
 });
@@ -314,6 +316,7 @@ test("flash dev adapter calls local runsync routes and stores completed jobs", a
     mode: "flash-dev",
     flashDevBaseUrl: "http://localhost:8890",
     fetch: fetchMock as typeof fetch,
+    random: () => 0.5,
   });
 
   const warm = await adapter.warm();
@@ -327,6 +330,7 @@ test("flash dev adapter calls local runsync routes and stores completed jobs", a
   assert.equal(ready.world.panoramaUrl, "data:image/png;base64,realpng");
   assert.equal(calls[0]?.body && Object.keys(calls[0].body).length, 0);
   assert.equal(calls[1]?.body.input_data.prompt, "outside the Krusty Krab");
+  assert.equal(calls[1]?.body.input_data.seed, 1073741823);
   assert.equal((calls[1]?.init.headers as Record<string, string>).Authorization, undefined);
 });
 

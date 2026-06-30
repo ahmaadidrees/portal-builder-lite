@@ -283,6 +283,7 @@ function createRunpodQueueAdapter(options) {
   let apiKey = options.runpodApiKey || "";
   const apiBaseUrl = trimTrailingSlash(options.runpodApiBaseUrl || "https://api.runpod.ai/v2");
   const fetchImpl = options.fetch || globalThis.fetch;
+  const random = typeof options.random === "function" ? options.random : Math.random;
   const generationDefaults = {
     width: 1600,
     height: 800,
@@ -329,7 +330,7 @@ function createRunpodQueueAdapter(options) {
       assertRunpodQueueEndpoint(endpointId);
       assertRunpodQueueApiKey(apiKey);
       const normalizedInput = normalizeGenerateInput(input);
-      const request = buildRunpodQueueGenerateInput(normalizedInput, generationDefaults);
+      const request = buildRunpodQueueGenerateInput(normalizedInput, generationDefaults, random);
       const payload = await runpodQueueRun(fetchImpl, apiBaseUrl, endpointId, apiKey, {
         method: "generate",
         input_data: request,
@@ -411,6 +412,7 @@ function assertRunpodQueueApiKey(apiKey) {
 function createFlashDevAdapter(options) {
   const baseUrl = trimTrailingSlash(options.flashDevBaseUrl || "");
   const fetchImpl = options.fetch || globalThis.fetch;
+  const random = typeof options.random === "function" ? options.random : Math.random;
   const generationDefaults = {
     width: 1600,
     height: 800,
@@ -450,7 +452,7 @@ function createFlashDevAdapter(options) {
 
     async generateWorld(input) {
       const normalizedInput = normalizeGenerateInput(input);
-      const request = buildRunpodQueueGenerateInput(normalizedInput, generationDefaults);
+      const request = buildRunpodQueueGenerateInput(normalizedInput, generationDefaults, random);
       const payload = await requestJson(fetchImpl, buildUrl(baseUrl, "/portal_flash_worker/worker/generate/runsync"), {
         method: "POST",
         body: { input_data: request },
@@ -496,7 +498,7 @@ function normalizeFlashDevOutput(payload) {
   return payload && typeof payload === "object" ? payload : {};
 }
 
-function buildRunpodQueueGenerateInput(input, defaults) {
+function buildRunpodQueueGenerateInput(input, defaults, random = Math.random) {
   return cleanObject({
     prompt: input.prompt,
     context: cleanObject({
@@ -506,6 +508,7 @@ function buildRunpodQueueGenerateInput(input, defaults) {
     jobId: input.portalId || input.parentWorldId ? `${input.parentWorldId || "root"}:${input.portalId || "world"}` : undefined,
     parentWorldId: input.parentWorldId,
     portalId: input.portalId,
+    seed: resolveSeed(input.seed, random),
     width: defaults.width,
     height: defaults.height,
     numInferenceSteps: defaults.numInferenceSteps,
@@ -615,6 +618,7 @@ function normalizeGenerateInput(input) {
     prompt: asString(input?.prompt, "").trim(),
     parentWorldId: asOptionalString(input?.parentWorldId),
     portalId: asOptionalString(input?.portalId),
+    seed: normalizeSeed(input?.seed),
   };
 }
 
@@ -623,6 +627,7 @@ function parseGenerateInput(body) {
     prompt: body?.prompt,
     parentWorldId: body?.parentWorldId || body?.sourceWorldId,
     portalId: body?.portalId,
+    seed: body?.seed,
   });
 }
 
@@ -773,6 +778,28 @@ function asOptionalString(value) {
 function asNumber(value) {
   const number = Number(value);
   return Number.isFinite(number) ? number : undefined;
+}
+
+function normalizeSeed(value) {
+  if (value === undefined || value === null || value === "") {
+    return undefined;
+  }
+
+  const parsed = Number(value);
+
+  return Number.isFinite(parsed) ? Math.max(0, Math.min(2_147_483_647, Math.floor(parsed))) : undefined;
+}
+
+function resolveSeed(seed, random) {
+  const normalized = normalizeSeed(seed);
+
+  if (normalized !== undefined) {
+    return normalized;
+  }
+
+  const value = Number(random());
+
+  return Math.max(0, Math.min(2_147_483_647, Math.floor((Number.isFinite(value) ? value : Math.random()) * 2_147_483_647)));
 }
 
 function cleanObject(value) {

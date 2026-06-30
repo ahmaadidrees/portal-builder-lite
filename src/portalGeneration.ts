@@ -28,29 +28,17 @@ export function buildPortalPrompt({
   portalPosition,
   scene,
 }: PortalPromptInput) {
-  const destinationBrief = destination.trim() || "Continue naturally from the clicked view.";
+  const destinationBrief = compactText(destination.trim() || "Continue naturally from the clicked view.", 140);
+  const currentPlace = compactSceneContext(scene);
 
-  return `
-Create the next connected destination in this explorable classroom-safe 360 world.
-
-Current place:
-- Title: ${scene.title}
-- Description: ${scene.description}
-
-Portal placement:
-- yaw ${roundDegrees(portalPosition.yaw)} degrees
-- pitch ${roundDegrees(portalPosition.pitch)} degrees
-
-Destination:
-${destinationBrief}
-
-Requirements:
-- true 2:1 equirectangular 360 panorama
-- first-person eye-level viewpoint from a natural pause point beyond the portal
-- match the current world's style, lighting logic, and classroom-safe tone
-- seamless left/right edge continuity, continuous horizon
-- no text, labels, UI, border, logos, watermark, split panels, collage, or fisheye
-  `.trim();
+  return [
+    `Destination: ${destinationBrief}`,
+    "True 2:1 equirectangular 360 panorama, eye-level just beyond this portal.",
+    `Current: ${currentPlace}`,
+    `Direction: yaw ${roundDegrees(portalPosition.yaw)} degrees, pitch ${roundDegrees(portalPosition.pitch)} degrees.`,
+    "Match current lighting, tone, and world logic; seamless horizon.",
+    "No text, labels, UI, borders, logos, watermark, collage, fisheye, people, faces.",
+  ].join("\n");
 }
 
 function roundDegrees(value: number) {
@@ -70,6 +58,36 @@ function truncateAtWord(value: string, maxLength: number) {
 
 function capitalizeFirst(value: string) {
   return value ? `${value[0].toLocaleUpperCase()}${value.slice(1)}` : value;
+}
+
+function compactSceneContext(scene: PanoramaScene) {
+  const title = isGenericGeneratedTitle(scene.title) ? "current generated place" : scene.title;
+  const description = cleanGeneratedDescription(scene.description);
+
+  return description ? `${compactText(title, 56)} - ${compactText(description, 92)}` : compactText(title, 96);
+}
+
+function cleanGeneratedDescription(description: string) {
+  const cleaned = description
+    .replace(/^Generated world for\s+/i, "")
+    .replace(/\s+/g, " ")
+    .trim();
+
+  if (/Create the next connected destination|^Destination:|True 2:1 equirectangular 360 panorama/i.test(cleaned)) {
+    return "";
+  }
+
+  return cleaned.replace(/[.。]+$/, "");
+}
+
+function isGenericGeneratedTitle(title: string) {
+  return /^Create The Next Connected$/i.test(title.trim());
+}
+
+function compactText(value: string, maxLength: number) {
+  const cleaned = value.replace(/\s+/g, " ").trim();
+
+  return truncateAtWord(cleaned, maxLength);
 }
 
 export function buildPortalRequest({

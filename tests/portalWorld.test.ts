@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   addReturnPortal,
+  completeGeneratedPortal,
   createInitialPortalWorld,
   deleteNode,
   deletePortal,
@@ -351,6 +352,48 @@ test("marking a generated portal ready does not guess a return portal location",
   assert.equal(readyWorld.portals.length, 1);
   assert.equal(readyWorld.portals[0]?.sourceNodeId, "node-root");
   assert.equal(readyWorld.portals[0]?.targetNodeId, "node-2");
+});
+
+test("completing a generated portal does not add an automatic return route", () => {
+  const pendingWorld = placePendingPortal(
+    createInitialPortalWorld({
+      description: "A moonlit harbor city in ancient Alexandria",
+      image: "data:image/mock",
+      mode: "runpod",
+      prompt: "harbor pano",
+      size: "2048x1024",
+      subtitle: "Harbor",
+      title: "Moonlit Harbor",
+    }),
+    {
+      label: "Lantern Alley",
+      prompt: "a narrow lantern-lit alley beyond the harbor",
+      sourceNodeId: "node-root",
+      yaw: 42,
+      pitch: -8,
+    },
+  );
+
+  const readyWorld = completeGeneratedPortal(pendingWorld, {
+    portalId: pendingWorld.portals[0]?.id ?? "",
+    scene: {
+      description: "The alley continues the same moonlit harbor world.",
+      image: "data:image/generated",
+      mode: "runpod",
+      prompt: "alley pano",
+      size: "2048x1024",
+      subtitle: "Alley",
+      title: "Lantern Alley",
+    },
+  });
+
+  assert.equal(readyWorld.portals.length, 1);
+  assert.equal(readyWorld.portals[0]?.kind, "generated");
+  assert.equal(readyWorld.portals[0]?.targetNodeId, "node-2");
+  assert.equal(
+    readyWorld.portals.some((portal) => portal.kind === "return" && portal.sourceNodeId === "node-2"),
+    false,
+  );
 });
 
 test("adding a return portal creates a ready backdoor from the child to the parent", () => {
